@@ -66,3 +66,8 @@ alter table mensagens_whatsapp add constraint mensagens_whatsapp_tipo_check
     'teste', 'lembrete', 'confirmacao', 'otp', 'fechamento', 'relatorio', 'retorno',
     'plano_sobrando', 'pet_pronto', 'fidelidade', 'dia_cancelado', 'leva_traz'
   ));
+
+-- A equipe pode ganhar a área "motorista" (tela do leva e traz).
+alter table public.perfis drop constraint if exists perfis_permissoes_check;
+alter table public.perfis add constraint perfis_permissoes_check
+  check (permissoes <@ array['agenda', 'motorista', 'clientes', 'planos', 'servicos', 'estoque', 'financeiro', 'configuracoes']::text[]);
