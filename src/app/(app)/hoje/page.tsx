@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { lerEtapa } from "@/lib/painel-dia";
 import type { Adicional } from "@/lib/adicionais";
 import { PainelDoDia, type CartaoDia } from "./PainelDoDia";
+import { lerLevaTraz, temEntrega } from "@/lib/leva-traz";
 
 export const metadata = { title: "Hoje · BubblePet" };
 
@@ -21,7 +22,7 @@ export default async function HojePage() {
     supabase
       .from("agendamentos")
       .select(
-        "id, inicio, fim, status, etapa, etapa_em, pronto_avisado_em, origem_plano, adicionais, pets(nome, porte, observacoes, tutores(nome, telefone)), servicos(nome)"
+        "id, inicio, fim, status, etapa, etapa_em, pronto_avisado_em, leva_traz, origem_plano, adicionais, pets(nome, porte, observacoes, tutores(nome, telefone)), servicos(nome)"
       )
       .gte("inicio", hoje.toUTC().toISO()!)
       .lt("inicio", hoje.plus({ days: 1 }).toUTC().toISO()!)
@@ -41,6 +42,7 @@ export default async function HojePage() {
       etapa: lerEtapa(a.etapa),
       etapaEm: a.etapa_em,
       prontoAvisadoEm: a.pronto_avisado_em,
+      voltaPeloMotorista: temEntrega(lerLevaTraz(a.leva_traz)),
       plano: a.origem_plano,
       adicionais: ((a.adicionais as Adicional[] | null) ?? []).map((x) => x.descricao),
       petNome: pet?.nome ?? "Pet",

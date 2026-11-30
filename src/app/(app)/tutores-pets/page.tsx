@@ -18,7 +18,7 @@ export default async function TutoresPetsPage({
   let query = supabase
     .from("tutores")
     .select(
-      "id, nome, telefone, email, cpf, observacoes, pets(id, nome, especie, raca, porte, nascimento, observacoes, ativo, assinaturas(status, planos(nome)))",
+      "id, nome, telefone, email, cpf, observacoes, endereco, bairro, cidade, complemento, referencia, leva_traz_padrao, pets(id, nome, especie, raca, porte, nascimento, observacoes, ativo, avisos_leva_traz, assinaturas(status, planos(nome)))",
       { count: "exact" }
     )
     .eq("ativo", true)

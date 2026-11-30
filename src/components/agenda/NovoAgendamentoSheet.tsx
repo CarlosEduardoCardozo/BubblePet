@@ -41,6 +41,7 @@ import {
   type PetCriado,
 } from "@/app/(app)/agenda/actions";
 import { NovoClientePet } from "./NovoClientePet";
+import { OPCOES_LEVA_TRAZ, servicoEhLevaTraz } from "@/lib/leva-traz";
 import {
   AdicionaisEditor,
   adicionaisDasLinhas,
@@ -116,6 +117,9 @@ export function NovoAgendamentoSheet({
   const [tutoresNovos, setTutoresNovos] = useState<TutorOption[]>([]);
   // Último atendimento do pet escolhido (pra repetir o serviço).
   const [ultimo, setUltimo] = useState<{ servicoNome: string; data: string } | null>(null);
+  // Leva e traz: vem do cadastro do tutor ou do plano do pet; dá pra trocar aqui.
+  const [levaTraz, setLevaTraz] = useState("nao");
+  const [levaTrazInfo, setLevaTrazInfo] = useState<{ origem: "tutor" | "plano" | null; temEndereco: boolean } | null>(null);
   const [buscandoHorario, setBuscandoHorario] = useState(false);
 
   const todosPets = [...pets, ...petsNovos.filter((n) => !pets.some((p) => p.id === n.id))];
@@ -212,6 +216,48 @@ export function NovoAgendamentoSheet({
     };
   }, [petId, servicos]);
 
+  // Escolheu o pet: marca o leva e traz pelo cadastro do tutor ou pelo plano.
+  useEffect(() => {
+    if (!petId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa a sugestão do pet anterior
+      setLevaTrazInfo(null);
+      setLevaTraz("nao");
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const { data: row } = await createClient()
+        .from("pets")
+        .select("tutores(leva_traz_padrao, endereco), assinaturas(status, planos(plano_itens(servicos(nome))))")
+        .eq("id", petId)
+        .maybeSingle();
+      if (cancelled || !row) return;
+      type Linha = {
+        tutores: { leva_traz_padrao: string | null; endereco: string | null } | null;
+        assinaturas: { status: string; planos: { plano_itens: { servicos: { nome: string } | null }[] } | null }[];
+      };
+      const r = row as unknown as Linha;
+      const padrao = r.tutores?.leva_traz_padrao ?? null;
+      const planoTem = (r.assinaturas ?? []).some(
+        (a) => a.status === "ativa" && (a.planos?.plano_itens ?? []).some((i) => servicoEhLevaTraz(i.servicos?.nome ?? ""))
+      );
+      const temEndereco = !!r.tutores?.endereco?.trim();
+      if (padrao) {
+        setLevaTraz(padrao);
+        setLevaTrazInfo({ origem: "tutor", temEndereco });
+      } else if (planoTem) {
+        setLevaTraz("busca_entrega");
+        setLevaTrazInfo({ origem: "plano", temEndereco });
+      } else {
+        setLevaTraz("nao");
+        setLevaTrazInfo({ origem: null, temEndereco });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [petId]);
+
   /** Acha o primeiro horário livre a partir de agora (até 3 semanas), pelo serviço escolhido. */
   async function proximoHorarioLivre() {
     setBuscandoHorario(true);
@@ -265,6 +311,8 @@ export function NovoAgendamentoSheet({
       setLembretesSel(horasAtivas(avisos));
       setExcecaoDia(false);
       setUltimo(null);
+      setLevaTraz("nao");
+      setLevaTrazInfo(null);
     }
     onOpenChange(next);
   }
@@ -337,6 +385,7 @@ export function NovoAgendamentoSheet({
     formData.set("repetir", repetir);
     if (repetir !== "nao") formData.set("vezes", String(nVezes));
     if (whatsappConectado && avisar) formData.set("avisar", "on");
+    if (levaTraz !== "nao") formData.set("leva_traz", levaTraz);
     // Lembretes automáticos escolhidos para este agendamento ("24,4"; vazio = nenhum).
     if (whatsappConectado) formData.set("lembretes", lembretesSel.join(","));
 
@@ -688,6 +737,29 @@ export function NovoAgendamentoSheet({
                 <span>Total</span>
                 <span>{formatCentavos(total)}</span>
               </div>
+            </div>
+          )}
+
+          {petId && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="leva_traz">Leva e traz</Label>
+              <FormSelect
+                id="leva_traz"
+                value={levaTraz}
+                onValueChange={setLevaTraz}
+                options={OPCOES_LEVA_TRAZ.map((o) => ({ value: o.valor || "nao", label: o.label }))}
+              />
+              {levaTraz !== "nao" && levaTrazInfo && (
+                <p className={cn("text-xs", levaTrazInfo.temEndereco ? "text-muted-foreground" : "text-amber-600")}>
+                  {!levaTrazInfo.temEndereco
+                    ? "O cliente está sem endereço no cadastro. Preencha em Clientes e pets para o motorista achar."
+                    : levaTrazInfo.origem === "plano"
+                      ? "Marcado porque o plano do pet inclui leva e traz."
+                      : levaTrazInfo.origem === "tutor"
+                        ? "Marcado pelo cadastro do cliente."
+                        : "Aparece na tela do motorista no dia."}
+                </p>
+              )}
             </div>
           )}
 

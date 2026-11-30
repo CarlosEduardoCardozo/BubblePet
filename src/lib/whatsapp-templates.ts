@@ -375,3 +375,22 @@ export function templateFidelidade(args: {
     link_agendar: args.linkAgendar,
   });
 }
+
+/** Avisos do leva e traz (tela do motorista). */
+export function templateLevaTraz(args: {
+  tipo: "leva_traz_a_caminho" | "leva_traz_buscado" | "leva_traz_saiu_entrega" | "leva_traz_entregue";
+  petshop: Petshop;
+  tutorNome: string;
+  petNome: string;
+  motoristaNome: string;
+  observacao?: string | null;
+  recebidoPor?: string | null;
+}): string {
+  return renderizarModelo(textoDoModelo(args.tipo, args.petshop.modelos), {
+    ...base(args.petshop, args.tutorNome),
+    pet: args.petNome,
+    motorista: primeiroNome(args.motoristaNome) || "motorista",
+    observacao: args.observacao?.trim() ? `Obs.: ${args.observacao.trim()}` : "",
+    recebido_por: args.recebidoPor?.trim() ? `Recebido por: ${args.recebidoPor.trim()}` : "",
+  });
+}

@@ -10,6 +10,7 @@ import { templatePetPronto } from "@/lib/whatsapp-templates";
 import { lerEtapa, type Etapa } from "@/lib/painel-dia";
 import { cartaoDoTutor } from "@/lib/fidelidade-carregar";
 import { frasePrograma } from "@/lib/fidelidade";
+import { lerLevaTraz, temEntrega } from "@/lib/leva-traz";
 
 type Um<T> = T | T[] | null | undefined;
 function um<T>(v: Um<T>): T | undefined {
@@ -18,7 +19,7 @@ function um<T>(v: Um<T>): T | undefined {
 
 export type ResultadoEtapa =
   | { error: string }
-  | { success: true; aviso: "enviado" | "ja_avisado" | "whatsapp_off" | "nao_avisar" | null; erroAviso?: string };
+  | { success: true; aviso: "enviado" | "ja_avisado" | "whatsapp_off" | "nao_avisar" | "leva_traz" | null; erroAviso?: string };
 
 /**
  * Leva o atendimento pra uma etapa (null = volta pra "Aguardando").
@@ -34,7 +35,7 @@ export async function mudarEtapa(id: string, etapaRaw: Etapa | null, avisarTutor
   const petshopId = await getCurrentPetshopId(supabase);
   const { data: ag, error: erroAg } = await supabase
     .from("agendamentos")
-    .select("id, status, pronto_avisado_em, pets(nome, tutores(id, nome, telefone)), servicos(nome)")
+    .select("id, status, pronto_avisado_em, leva_traz, pets(nome, tutores(id, nome, telefone)), servicos(nome)")
     .eq("id", id)
     .maybeSingle();
   if (erroAg || !ag) return { error: "Atendimento não encontrado." };
@@ -49,10 +50,12 @@ export async function mudarEtapa(id: string, etapaRaw: Etapa | null, avisarTutor
   const { error } = await supabase.from("agendamentos").update(mudanca).eq("id", id);
   if (error) return { error: mensagemErroBanco(error) };
 
-  let aviso: "enviado" | "ja_avisado" | "whatsapp_off" | "nao_avisar" | null = null;
+  let aviso: "enviado" | "ja_avisado" | "whatsapp_off" | "nao_avisar" | "leva_traz" | null = null;
   let erroAviso: string | undefined;
   if (etapa === "pronto") {
-    if (!avisarTutor) aviso = "nao_avisar";
+    // Quem volta pelo leva e traz não recebe o "pode vir buscar": o motorista avisa na saída.
+    if (temEntrega(lerLevaTraz(ag.leva_traz))) aviso = "leva_traz";
+    else if (!avisarTutor) aviso = "nao_avisar";
     else if (ag.pronto_avisado_em) aviso = "ja_avisado";
     else {
       const pet = um(ag.pets as Um<{ nome: string; tutores: Um<{ id: string; nome: string; telefone: string }> }>);

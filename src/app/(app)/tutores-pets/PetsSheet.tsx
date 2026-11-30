@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FormSelect } from "@/components/shared/FormSelect";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { formatCentavos, parseCentavos } from "@/lib/currency";
+import { AVISOS_LEVA_TRAZ, lerAvisosPet } from "@/lib/leva-traz";
 import { createPet, deletePet, updatePet } from "./actions";
 import { assinarPlano } from "./planos-actions";
 import { AssinaturaSection } from "./AssinaturaSection";
@@ -120,6 +121,27 @@ function PetForm({
           placeholder="Alergias, temperamento, cuidados no banho..."
         />
       </div>
+      <fieldset className="flex flex-col gap-2 rounded-xl border border-border px-3 pb-3 pt-2">
+        <legend className="px-1 text-sm font-medium">
+          Avisos do leva e traz <span className="font-normal text-muted-foreground">(WhatsApp do tutor)</span>
+        </legend>
+        <input type="hidden" name="avisos_leva_traz_form" value="1" />
+        {AVISOS_LEVA_TRAZ.map((a) => (
+          <label key={a.valor} className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="avisos_leva_traz"
+              value={a.valor}
+              defaultChecked={lerAvisosPet(pet?.avisos_leva_traz ?? undefined).includes(a.valor)}
+              className="mt-0.5 size-4 accent-primary"
+            />
+            <span className="flex flex-col">
+              <span>{a.label}</span>
+              <span className="text-xs text-muted-foreground">{a.descricao}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       {!isEdit && planos.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="pet-plano">

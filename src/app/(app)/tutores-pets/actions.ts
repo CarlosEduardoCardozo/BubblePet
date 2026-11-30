@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { normalizePhoneBR } from "@/lib/phone";
 import { mensagemErroBanco } from "@/lib/db-errors";
+import { lerAvisosPet, lerLevaTraz } from "@/lib/leva-traz";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -18,6 +19,12 @@ const tutorFields = z.object({
   email: z.string().trim(),
   cpf: z.string().trim(),
   observacoes: z.string().trim(),
+  endereco: z.string().trim().max(200, "Endereço muito longo (até 200 letras)."),
+  bairro: z.string().trim().max(80, "Bairro muito longo."),
+  cidade: z.string().trim().max(80, "Cidade muito longa."),
+  complemento: z.string().trim().max(80, "Complemento muito longo."),
+  referencia: z.string().trim().max(200, "Ponto de referência muito longo."),
+  leva_traz_padrao: z.string().trim(),
 });
 
 type TutorFormResult =
@@ -29,6 +36,12 @@ type TutorFormResult =
         email: string | null;
         cpf: string | null;
         observacoes: string | null;
+        endereco?: string | null;
+        bairro?: string | null;
+        cidade?: string | null;
+        complemento?: string | null;
+        referencia?: string | null;
+        leva_traz_padrao?: string | null;
       };
     };
 
@@ -39,6 +52,12 @@ function readTutorForm(formData: FormData): TutorFormResult {
     email: formData.get("email") ?? "",
     cpf: formData.get("cpf") ?? "",
     observacoes: formData.get("observacoes") ?? "",
+    endereco: formData.get("endereco") ?? "",
+    bairro: formData.get("bairro") ?? "",
+    cidade: formData.get("cidade") ?? "",
+    complemento: formData.get("complemento") ?? "",
+    referencia: formData.get("referencia") ?? "",
+    leva_traz_padrao: formData.get("leva_traz_padrao") ?? "",
   });
 
   if (!parsed.success) {
@@ -62,6 +81,17 @@ function readTutorForm(formData: FormData): TutorFormResult {
       email: parsed.data.email || null,
       cpf: parsed.data.cpf || null,
       observacoes: parsed.data.observacoes || null,
+      // O formulário só manda o endereço quando mostra os campos dele.
+      ...(formData.has("endereco")
+        ? {
+            endereco: parsed.data.endereco || null,
+            bairro: parsed.data.bairro || null,
+            cidade: parsed.data.cidade || null,
+            complemento: parsed.data.complemento || null,
+            referencia: parsed.data.referencia || null,
+            leva_traz_padrao: lerLevaTraz(parsed.data.leva_traz_padrao),
+          }
+        : {}),
     },
   };
 }
@@ -141,6 +171,7 @@ type PetFormResult =
         porte: string | null;
         nascimento: string | null;
         observacoes: string | null;
+        avisos_leva_traz?: string[];
       };
     };
 
@@ -168,6 +199,10 @@ function readPetForm(formData: FormData): PetFormResult {
       porte: parsed.data.porte || null,
       nascimento: parsed.data.nascimento || null,
       observacoes: parsed.data.observacoes || null,
+      // Caixinhas de aviso do leva e traz: só vêm quando o formulário mostra.
+      ...(formData.has("avisos_leva_traz_form")
+        ? { avisos_leva_traz: lerAvisosPet(formData.getAll("avisos_leva_traz")) }
+        : {}),
     },
   };
 }

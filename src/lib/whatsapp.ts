@@ -7,6 +7,7 @@ import {
   configurarWebhook,
   enviarBotoes,
   enviarDocumento,
+  enviarImagem,
   enviarTexto,
   UazapiError,
 } from "@/lib/uazapi";
@@ -22,7 +23,8 @@ export type TipoMensagem =
   | "retorno"
   | "plano_sobrando"
   | "pet_pronto"
-  | "fidelidade";
+  | "fidelidade"
+  | "leva_traz";
 
 export type ResultadoEnvio = { ok: true } | { ok: false; erro: string };
 
@@ -109,6 +111,8 @@ export async function enviarMensagemWhatsapp(params: {
   botoes?: { label: string; id: string }[];
   rodape?: string;
   documento?: { base64: string; mimetype: string; nome: string; legenda?: string };
+  /** Foto com o texto como legenda. Se a foto não sair, manda só o texto. */
+  imagemUrl?: string;
 }): Promise<ResultadoEnvio> {
   const admin = createAdminClient();
   const instancia = await obterInstancia(params.petshopId);
@@ -133,6 +137,13 @@ export async function enviarMensagemWhatsapp(params: {
   try {
     if (params.documento) {
       await enviarDocumento(instancia.token, params.numeroE164, params.documento);
+    } else if (params.imagemUrl && params.texto) {
+      try {
+        await enviarImagem(instancia.token, params.numeroE164, { url: params.imagemUrl, legenda: params.texto });
+      } catch (error) {
+        if (error instanceof UazapiError && error.status === 401) throw error;
+        await enviarTexto(instancia.token, params.numeroE164, params.texto);
+      }
     } else if (params.texto && params.botoes?.length) {
       await garantirWebhook(params.petshopId);
       try {
