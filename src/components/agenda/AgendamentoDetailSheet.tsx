@@ -58,6 +58,7 @@ import { LembreteButton } from "./LembreteButton";
 import { FidelidadeBloco } from "./FidelidadeBloco";
 import { ChegadaBloco } from "./ChegadaBloco";
 import { LevaTrazBloco } from "./LevaTrazBloco";
+import { RecorrenciaBloco } from "./RecorrenciaBloco";
 import { AvisosBloco } from "./AvisosBloco";
 import type { AvisosConfig } from "@/lib/avisos";
 import {
@@ -510,6 +511,15 @@ export function AgendamentoDetailSheet({
                   levaTraz={dados.levaTraz}
                   transporte={dados.transporte}
                   totalFotos={dados.midiasMotorista.length}
+                  onAtualizado={() => onAtualizado?.()}
+                />
+              )}
+
+              {dados.status !== "cancelado" && dados.status !== "faltou" && (
+                <RecorrenciaBloco
+                  key={`recorrencia-${dados.id}`}
+                  agendamentoId={dados.id}
+                  inicioISO={dados.inicio}
                   onAtualizado={() => onAtualizado?.()}
                 />
               )}
