@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PREFIXES = ["/agendar", "/api", "/enviar", "/meu-link"];
+// Redefinição de senha: a pessoa chega sem sessão (o link traz a sessão).
+const PUBLIC_PREFIXES = ["/agendar", "/api", "/enviar", "/meu-link", "/esqueci-senha", "/redefinir-senha"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });

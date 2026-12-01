@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Red_Hat_Display, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
+import { RecuperacaoRedirect } from "@/components/layout/RecuperacaoRedirect";
 import "./globals.css";
 
 const redHat = Red_Hat_Display({
@@ -31,6 +32,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         {children}
         <Toaster position="top-right" />
+        <RecuperacaoRedirect />
       </body>
     </html>
   );
