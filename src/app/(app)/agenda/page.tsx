@@ -1,3 +1,5 @@
+import { acessoAtual, pode } from "@/lib/acesso";
+import { lerMapa, type Rota } from "@/lib/rotas";
 import { createClient } from "@/lib/supabase/server";
 import { AgendaView } from "@/components/agenda/AgendaView";
 import { horarioDoPetshop } from "@/lib/agenda/slots";
@@ -29,6 +31,11 @@ export default async function AgendaPage() {
   ]);
 
   const horario = horarioDoPetshop(petshop);
+  const [{ data: rotas }, { data: mapa }, acesso] = await Promise.all([
+    supabase.from("rotas").select("id, nome, cor, ordem").eq("ativo", true).order("ordem"),
+    supabase.from("rota_bairros").select("bairro_chave, rota_id"),
+    acessoAtual(),
+  ]);
 
   return (
     <AgendaView
@@ -45,6 +52,9 @@ export default async function AgendaPage() {
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
       avisos={avisos}
       petshopId={petshopId}
+      rotas={(rotas ?? []) as Rota[]}
+      mapaBairros={lerMapa(mapa)}
+      podeConfigurarRotas={pode(acesso, "configuracoes")}
     />
   );
 }

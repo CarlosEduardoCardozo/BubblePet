@@ -69,6 +69,7 @@ export type Tutor = {
   complemento: string | null;
   referencia: string | null;
   leva_traz_padrao: string | null;
+  rota_id?: string | null;
   pets: Pet[];
   proximoAgendamento?: string | null;
 };
@@ -91,6 +92,7 @@ export function TutoresTable({
   page,
   totalPages,
   planos,
+  rotas = [],
 }: {
   tutores: Tutor[];
   totalTutores: number;
@@ -99,6 +101,7 @@ export function TutoresTable({
   page: number;
   totalPages: number;
   planos: PlanoOption[];
+  rotas?: { id: string; nome: string }[];
 }) {
   const [formTarget, setFormTarget] = useState<"new" | string | null>(null);
   const [petsTutorId, setPetsTutorId] = useState<string | null>(null);
@@ -277,6 +280,7 @@ export function TutoresTable({
         open={formTarget !== null}
         onOpenChange={(open) => !open && setFormTarget(null)}
         tutor={editingTutor}
+        rotas={rotas}
       />
 
       {petsTutor && (

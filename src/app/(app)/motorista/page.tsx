@@ -6,6 +6,7 @@ import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { lerEtapa } from "@/lib/painel-dia";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
+import { lerMapa, rotaDoCliente, type Rota } from "@/lib/rotas";
 
 export const metadata = { title: "Leva e traz · BubblePet" };
 
@@ -32,6 +33,7 @@ type PetLinha = {
     complemento: string | null;
     referencia: string | null;
     observacoes: string | null;
+    rota_id: string | null;
   }>;
 };
 
@@ -47,11 +49,11 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
 
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
-  const [{ data: ags }, { data: petshop }] = await Promise.all([
+  const [{ data: ags }, { data: petshop }, { data: rotas }, { data: mapa }] = await Promise.all([
     supabase
       .from("agendamentos")
       .select(
-        `id, inicio, fim, status, etapa, leva_traz, observacoes, servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
+        `id, inicio, fim, status, etapa, leva_traz, observacoes, servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes, rota_id)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
       )
       .not("leva_traz", "is", null)
       .gte("inicio", dia.toUTC().toISO()!)
@@ -59,7 +61,11 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       .not("status", "in", "(cancelado,faltou)")
       .order("inicio"),
     supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
+    supabase.from("rotas").select("id, nome, cor, ordem").eq("ativo", true).order("ordem"),
+    supabase.from("rota_bairros").select("bairro_chave, rota_id"),
   ]);
+  const listaRotas = (rotas ?? []) as Rota[];
+  const mapaBairros = lerMapa(mapa);
 
   const paradas: ParadaMotorista[] = (ags ?? []).map((a) => {
     const pet = um(a.pets as Um<PetLinha>);
@@ -98,6 +104,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       },
       transporte: lerTransporte(um(a.agendamento_transporte as Um<Record<string, unknown>>)),
       midias,
+      rota: rotaDoCliente({ bairro: tutor?.bairro ?? null, rota_id: tutor?.rota_id ?? null }, listaRotas, mapaBairros),
     };
   });
 
@@ -109,6 +116,8 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       ehHoje={dia.hasSame(hoje, "day")}
       dataLonga={dia.setLocale("pt-BR").toFormat("cccc, d 'de' LLLL")}
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
+      temRotas={listaRotas.length > 0}
+      podeConfigurarRotas={pode(acesso, "configuracoes")}
     />
   );
 }
