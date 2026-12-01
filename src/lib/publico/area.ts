@@ -118,7 +118,7 @@ export async function carregarAreaDoTutor(petshopId: string, tutorId: string): P
           .select("agendamento_id, condicoes, observacao")
           .in("agendamento_id", ids)
           .eq("mostrar_tutor", true),
-        admin.from("agendamento_midias").select("agendamento_id, caminho, tipo").in("agendamento_id", ids).order("criado_em"),
+        admin.from("agendamento_midias").select("agendamento_id, caminho, tipo").in("agendamento_id", ids).eq("momento", "chegada").order("criado_em"),
       ])
     : [{ data: [] }, { data: [] }];
   const liberados = new Map((chegadas ?? []).map((c) => [c.agendamento_id, c]));

@@ -29,6 +29,7 @@ import {
 import { somaAdicionais } from "@/lib/adicionais";
 import { lancarEntrada } from "@/lib/lancamentos-entrada";
 import { hojeISO } from "@/lib/lancamentos";
+import { lerLevaTraz } from "@/lib/leva-traz";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -328,6 +329,9 @@ async function criarAgendamentos(formData: FormData, usarPlano: boolean): Promis
   }
 
   if (criados.length === 0) return { error: primeiroErro ?? "Não foi possível agendar." };
+
+  const levaTraz = lerLevaTraz(formData.get("leva_traz"));
+  if (levaTraz) await supabase.from("agendamentos").update({ leva_traz: levaTraz }).in("id", criados);
 
   // Numa série, só a primeira data vai pro WhatsApp — o lembrete das outras
   // sai pelo botão de lembrete, perto do dia.
@@ -958,4 +962,34 @@ export async function cancelarDia(
   revalidatePath("/dashboard");
   revalidatePath("/hoje");
   return { success: true, cancelados: ids.length, avisados };
+}
+
+/** Leva e traz do atendimento: o que o motorista faz e, se precisar, outro endereço só pra esse dia. */
+export async function atualizarLevaTraz(
+  id: string,
+  levaTrazRaw: string,
+  enderecoOutroRaw: string
+): Promise<ActionResult> {
+  const bloqueio = await semPermissao("agenda");
+  if (bloqueio) return bloqueio;
+  if (!z.string().uuid().safeParse(id).success) return { error: "Atendimento inválido." };
+  const enderecoOutro = enderecoOutroRaw.trim();
+  if (enderecoOutro.length > 300) return { error: "Endereço muito longo." };
+  const supabase = await createClient();
+  const petshopId = await getCurrentPetshopId(supabase);
+  const levaTraz = lerLevaTraz(levaTrazRaw);
+  const { error } = await supabase.from("agendamentos").update({ leva_traz: levaTraz }).eq("id", id);
+  if (error) return { error: mensagemErroBanco(error) };
+  if (levaTraz || enderecoOutro) {
+    const { error: erroT } = await supabase
+      .from("agendamento_transporte")
+      .upsert(
+        { agendamento_id: id, petshop_id: petshopId, endereco_outro: enderecoOutro || null, atualizado_em: new Date().toISOString() },
+        { onConflict: "agendamento_id" }
+      );
+    if (erroT) return { error: mensagemErroBanco(erroT) };
+  }
+  revalidatePath("/agenda");
+  revalidatePath("/motorista");
+  return { success: true };
 }

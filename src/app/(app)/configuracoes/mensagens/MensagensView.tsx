@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, Calendar, ChevronRight, Gift, MessageSquareText, PawPrint, Receipt, Repeat, Undo2 } from "lucide-react";
+import { BellRing, Calendar, Truck, ChevronRight, Gift, MessageSquareText, PawPrint, Receipt, Repeat, Undo2 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { MODELOS, renderizarModelo, valoresDeExemplo, type TipoModelo } from "@/lib/mensagens/modelos";
 import { horasAtivas, type AvisosConfig } from "@/lib/avisos";
@@ -26,6 +26,11 @@ const GRUPOS: Grupo[] = [
     descricao: "Fechamento do mês e mensagens para trazer o cliente de volta.",
     tipos: ["fechamento", "retorno", "plano_sobrando"],
   },
+  {
+    titulo: "Leva e traz (beta)",
+    descricao: "Avisos que o motorista manda ao buscar e entregar o pet. Cada pet escolhe quais recebe.",
+    tipos: ["leva_traz_a_caminho", "leva_traz_buscado", "leva_traz_saiu_entrega", "leva_traz_entregue"],
+  },
 ];
 
 const ICONES: Record<TipoModelo, React.ElementType> = {
@@ -38,6 +43,10 @@ const ICONES: Record<TipoModelo, React.ElementType> = {
   retorno: Repeat,
   plano_sobrando: Repeat,
   pet_pronto: PawPrint,
+  leva_traz_a_caminho: Truck,
+  leva_traz_buscado: Truck,
+  leva_traz_saiu_entrega: Truck,
+  leva_traz_entregue: Truck,
   fidelidade: Gift,
 };
 

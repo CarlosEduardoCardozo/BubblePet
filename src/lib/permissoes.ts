@@ -1,8 +1,9 @@
 /** Áreas do painel que o dono libera por usuário da equipe. */
-export type Modulo = "agenda" | "clientes" | "planos" | "servicos" | "estoque" | "financeiro" | "configuracoes";
+export type Modulo = "agenda" | "motorista" | "clientes" | "planos" | "servicos" | "estoque" | "financeiro" | "configuracoes";
 
 export const MODULOS: { valor: Modulo; label: string; descricao: string; href: string }[] = [
   { valor: "agenda", label: "Agenda", descricao: "Marcar, remarcar e concluir atendimentos", href: "/agenda" },
+  { valor: "motorista", label: "Leva e traz (beta)", descricao: "Tela do motorista: buscar e entregar os pets do dia", href: "/motorista" },
   { valor: "clientes", label: "Clientes e pets", descricao: "Cadastro de clientes, pets e plano do pet", href: "/tutores-pets" },
   { valor: "planos", label: "Planos", descricao: "Criar e editar planos", href: "/planos" },
   { valor: "servicos", label: "Serviços", descricao: "Serviços e preços", href: "/servicos" },
@@ -15,6 +16,7 @@ export const TODOS_MODULOS = MODULOS.map((m) => m.valor);
 
 export const PERFIS_PRONTOS: { nome: string; modulos: Modulo[] }[] = [
   { nome: "Recepção", modulos: ["agenda", "clientes"] },
+  { nome: "Motorista", modulos: ["motorista"] },
   { nome: "Gerente", modulos: ["agenda", "clientes", "planos", "servicos", "estoque", "financeiro"] },
   { nome: "Acesso total", modulos: TODOS_MODULOS },
 ];

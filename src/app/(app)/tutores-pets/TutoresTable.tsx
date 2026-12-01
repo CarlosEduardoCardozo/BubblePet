@@ -36,6 +36,7 @@ export type Pet = {
   nascimento: string | null;
   observacoes: string | null;
   ativo: boolean;
+  avisos_leva_traz: string[] | null;
   // assinaturas: one-to-many (array). Dentro dela, planos é many-to-one
   // (objeto único) — confirmado direto na API REST, não dá pra confiar na
   // inferência de tipo do supabase-js aqui (não geramos os tipos do banco).
@@ -62,6 +63,12 @@ export type Tutor = {
   email: string | null;
   cpf: string | null;
   observacoes: string | null;
+  endereco: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  complemento: string | null;
+  referencia: string | null;
+  leva_traz_padrao: string | null;
   pets: Pet[];
   proximoAgendamento?: string | null;
 };

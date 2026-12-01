@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { DateTime } from "luxon";
 import {
   CalendarDays,
@@ -86,6 +87,10 @@ export default async function DashboardPage({
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
   const acesso = await acessoAtual();
+  // Motorista entra direto na tela dele (no celular, o início não serve pra nada).
+  if (acesso && !acesso.dono && acesso.modulos.length === 1 && acesso.modulos[0] === "motorista" && !semAcesso) {
+    redirect("/motorista");
+  }
   const verFinanceiro = pode(acesso, "financeiro");
   const verAgenda = pode(acesso, "agenda");
   const verClientes = pode(acesso, "clientes");
