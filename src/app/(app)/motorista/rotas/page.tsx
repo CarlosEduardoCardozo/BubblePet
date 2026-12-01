@@ -1,6 +1,6 @@
 import { exigirModulo } from "@/lib/acesso";
 import { createClient } from "@/lib/supabase/server";
-import { chaveBairro, lerMapa, type Rota } from "@/lib/rotas";
+import { chaveBairro, chaveLocal, lerMapa, type Rota } from "@/lib/rotas";
 import { RotasView, type BairroLinha } from "./RotasView";
 
 export const metadata = { title: "Rotas · BubblePet" };
@@ -9,7 +9,7 @@ export default async function RotasPage() {
   await exigirModulo("configuracoes");
   const supabase = await createClient();
   const [{ data: rotas }, { data: mapa }, { data: tutores }] = await Promise.all([
-    supabase.from("rotas").select("id, nome, cor, ordem").eq("ativo", true).order("ordem").order("criado_em"),
+    supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem").order("criado_em"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
     supabase.from("tutores").select("bairro, cidade, rota_id").eq("ativo", true).limit(5000),
   ]);
@@ -18,12 +18,13 @@ export default async function RotasPage() {
   const porChave = new Map<string, BairroLinha>();
   let semBairro = 0;
   for (const t of tutores ?? []) {
-    const chave = chaveBairro(t.bairro);
+    // Bairro + cidade: o Centro de Penha e o de Piçarras são linhas diferentes.
+    const chave = chaveLocal(t.bairro, t.cidade);
     if (!chave) {
       semBairro++;
       continue;
     }
-    const linha = porChave.get(chave) ?? { chave, grafias: [], cidades: [], clientes: 0 };
+    const linha = porChave.get(chave) ?? { chave, chaveAntiga: chaveBairro(t.bairro), grafias: [], cidades: [], clientes: 0 };
     linha.clientes++;
     const grafia = (t.bairro ?? "").trim();
     if (grafia && !linha.grafias.includes(grafia) && linha.grafias.length < 4) linha.grafias.push(grafia);

@@ -6,7 +6,7 @@ import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { lerEtapa } from "@/lib/painel-dia";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
-import { lerMapa, rotaDoCliente, type Rota } from "@/lib/rotas";
+import { lerMapa, rotaDoAgendamento, type Rota } from "@/lib/rotas";
 
 export const metadata = { title: "Leva e traz · BubblePet" };
 
@@ -53,7 +53,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     supabase
       .from("agendamentos")
       .select(
-        `id, inicio, fim, status, etapa, leva_traz, observacoes, servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes, rota_id)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
+        `id, inicio, fim, status, etapa, leva_traz, rota_id, observacoes, servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes, rota_id)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
       )
       .not("leva_traz", "is", null)
       .gte("inicio", dia.toUTC().toISO()!)
@@ -61,7 +61,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       .not("status", "in", "(cancelado,faltou)")
       .order("inicio"),
     supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
-    supabase.from("rotas").select("id, nome, cor, ordem").eq("ativo", true).order("ordem"),
+    supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
   ]);
   const listaRotas = (rotas ?? []) as Rota[];
@@ -104,7 +104,12 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       },
       transporte: lerTransporte(um(a.agendamento_transporte as Um<Record<string, unknown>>)),
       midias,
-      rota: rotaDoCliente({ bairro: tutor?.bairro ?? null, rota_id: tutor?.rota_id ?? null }, listaRotas, mapaBairros),
+      rota: rotaDoAgendamento(
+        (a.rota_id as string | null) ?? null,
+        { bairro: tutor?.bairro ?? null, cidade: tutor?.cidade ?? null, rota_id: tutor?.rota_id ?? null },
+        listaRotas,
+        mapaBairros
+      ),
     };
   });
 

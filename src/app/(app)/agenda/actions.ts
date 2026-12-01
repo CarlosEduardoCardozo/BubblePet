@@ -337,7 +337,14 @@ async function criarAgendamentos(
   if (criados.length === 0) return { error: primeiroErro ?? "Não foi possível agendar." };
 
   const levaTraz = lerLevaTraz(formData.get("leva_traz"));
-  if (levaTraz) await supabase.from("agendamentos").update({ leva_traz: levaTraz }).in("id", criados);
+  const rotaId = String(formData.get("rota_id") ?? "");
+  const rotaValida = /^[0-9a-f-]{36}$/i.test(rotaId);
+  if (levaTraz || rotaValida) {
+    await supabase
+      .from("agendamentos")
+      .update({ ...(levaTraz ? { leva_traz: levaTraz } : {}), ...(rotaValida ? { rota_id: rotaId } : {}) })
+      .in("id", criados);
+  }
 
   // Numa série, só a primeira data vai pro WhatsApp — o lembrete das outras
   // sai pelo botão de lembrete, perto do dia.
@@ -1056,7 +1063,7 @@ export async function repetirAgendamento(
   const supabase = await createClient();
   const { data: ag } = await supabase
     .from("agendamentos")
-    .select("id, pet_id, servico_id, inicio, observacoes, valor_centavos, origem_plano, adicionais, servicos_extras, recorrencia_id, leva_traz, avisos, status")
+    .select("id, pet_id, servico_id, inicio, observacoes, valor_centavos, origem_plano, adicionais, servicos_extras, recorrencia_id, leva_traz, rota_id, avisos, status")
     .eq("id", id)
     .maybeSingle();
   if (!ag) return { error: "Atendimento não encontrado." };
@@ -1109,8 +1116,27 @@ export async function repetirAgendamento(
     form.set("repetir", "nao");
   }
   if (ag.leva_traz) form.set("leva_traz", ag.leva_traz as string);
+  if (ag.rota_id) form.set("rota_id", ag.rota_id as string);
   const lembretes = (ag.avisos as { lembretes?: unknown } | null)?.lembretes;
   if (Array.isArray(lembretes)) form.set("lembretes", lembretes.filter((h) => typeof h === "number").join(","));
 
   return criarAgendamentos(form, !!ag.origem_plano, { recorrenciaId, serie: true });
+}
+
+/** Rota de um atendimento (null = volta para a rota do cliente). */
+export async function atualizarRotaAgendamento(id: string, rotaId: string | null): Promise<ActionResult> {
+  const bloqueio = await semPermissao("agenda");
+  if (bloqueio) return bloqueio;
+  if (!z.string().uuid().safeParse(id).success) return { error: "Atendimento inválido." };
+  if (rotaId !== null && !z.string().uuid().safeParse(rotaId).success) return { error: "Rota inválida." };
+  const supabase = await createClient();
+  if (rotaId) {
+    const { data: rota } = await supabase.from("rotas").select("id").eq("id", rotaId).maybeSingle();
+    if (!rota) return { error: "Rota não encontrada." };
+  }
+  const { error } = await supabase.from("agendamentos").update({ rota_id: rotaId }).eq("id", id);
+  if (error) return { error: mensagemErroBanco(error) };
+  revalidatePath("/agenda");
+  revalidatePath("/motorista");
+  return { success: true };
 }

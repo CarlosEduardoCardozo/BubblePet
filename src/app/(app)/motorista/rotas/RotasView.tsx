@@ -11,10 +11,34 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { FormSelect } from "@/components/shared/FormSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn } from "@/lib/utils";
-import { CORES_ROTA, type MapaBairros, type Rota } from "@/lib/rotas";
+import { CORES_ROTA, DIAS_SEMANA, rotuloDias, type MapaBairros, type Rota } from "@/lib/rotas";
 import { apagarRota, atualizarRota, criarRota, ligarBairro, moverRota } from "./actions";
 
-export type BairroLinha = { chave: string; grafias: string[]; cidades: string[]; clientes: number };
+export type BairroLinha = { chave: string; chaveAntiga: string; grafias: string[]; cidades: string[]; clientes: number };
+
+function Dias({ valor, onChange }: { valor: number[]; onChange: (d: number[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {DIAS_SEMANA.map((d) => {
+        const marcado = valor.includes(d.valor);
+        return (
+          <button
+            key={d.valor}
+            type="button"
+            aria-pressed={marcado}
+            onClick={() => onChange(marcado ? valor.filter((x) => x !== d.valor) : [...valor, d.valor].sort())}
+            className={cn(
+              "rounded-full border px-2 py-0.5 text-xs font-medium",
+              marcado ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+            )}
+          >
+            {d.curto}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function Cores({ valor, onChange }: { valor: string; onChange: (c: string) => void }) {
   return (
@@ -47,7 +71,8 @@ export function RotasView({
   const router = useRouter();
   const [nome, setNome] = useState("");
   const [cor, setCor] = useState(CORES_ROTA[rotas.length % CORES_ROTA.length]);
-  const [editando, setEditando] = useState<{ id: string; nome: string; cor: string } | null>(null);
+  const [dias, setDias] = useState<number[]>([]);
+  const [editando, setEditando] = useState<{ id: string; nome: string; cor: string; dias: number[] } | null>(null);
   const [apagando, setApagando] = useState<Rota | null>(null);
   const [filtro, setFiltro] = useState<"todos" | "sem">("todos");
   const [isPending, startTransition] = useTransition();
@@ -60,8 +85,10 @@ export function RotasView({
       router.refresh();
     });
 
-  const contaPorRota = (id: string) => bairros.filter((b) => mapa[b.chave] === id).reduce((s, b) => s + b.clientes, 0);
-  const semRota = bairros.filter((b) => !mapa[b.chave]);
+  // Ligação nova (bairro + cidade) ou antiga (só bairro, de antes da cidade contar).
+  const rotaDaLinha = (b: BairroLinha) => mapa[b.chave] ?? mapa[b.chaveAntiga];
+  const contaPorRota = (id: string) => bairros.filter((b) => rotaDaLinha(b) === id).reduce((s, b) => s + b.clientes, 0);
+  const semRota = bairros.filter((b) => !rotaDaLinha(b));
   const lista = filtro === "sem" ? semRota : bairros;
 
   return (
@@ -85,12 +112,13 @@ export function RotasView({
               <div key={r.id} className="flex flex-col gap-2 rounded-xl border border-primary/40 p-3">
                 <Input value={editando.nome} onChange={(e) => setEditando({ ...editando, nome: e.target.value })} maxLength={60} />
                 <Cores valor={editando.cor} onChange={(c) => setEditando({ ...editando, cor: c })} />
+                <Dias valor={editando.dias} onChange={(d) => setEditando({ ...editando, dias: d })} />
                 <div className="flex gap-2">
                   <Button
                     size="sm"
                     disabled={isPending}
                     onClick={() => {
-                      rodar(() => atualizarRota(r.id, { nome: editando.nome, cor: editando.cor }), "Rota salva.");
+                      rodar(() => atualizarRota(r.id, { nome: editando.nome, cor: editando.cor, dias_semana: editando.dias }), "Rota salva.");
                       setEditando(null);
                     }}
                   >
@@ -106,7 +134,9 @@ export function RotasView({
                 <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: r.cor }} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-semibold">{r.nome}</span>
-                  <span className="text-xs text-muted-foreground">{contaPorRota(r.id)} clientes pelos bairros</span>
+                  <span className="text-xs text-muted-foreground">
+                    {rotuloDias(r.dias_semana)} · {contaPorRota(r.id)} clientes pelos bairros
+                  </span>
                 </span>
                 <Button size="icon-sm" variant="ghost" disabled={isPending || i === 0} onClick={() => rodar(() => moverRota(r.id, -1))} aria-label="Subir">
                   <ArrowUp size={14} />
@@ -114,7 +144,7 @@ export function RotasView({
                 <Button size="icon-sm" variant="ghost" disabled={isPending || i === rotas.length - 1} onClick={() => rodar(() => moverRota(r.id, 1))} aria-label="Descer">
                   <ArrowDown size={14} />
                 </Button>
-                <Button size="icon-sm" variant="ghost" onClick={() => setEditando({ id: r.id, nome: r.nome, cor: r.cor })} aria-label="Editar">
+                <Button size="icon-sm" variant="ghost" onClick={() => setEditando({ id: r.id, nome: r.nome, cor: r.cor, dias: r.dias_semana ?? [] })} aria-label="Editar">
                   <Pencil size={14} />
                 </Button>
                 <Button size="icon-sm" variant="ghost" className="text-muted-foreground" onClick={() => setApagando(r)} aria-label="Apagar">
@@ -128,13 +158,18 @@ export function RotasView({
             onSubmit={(e) => {
               e.preventDefault();
               if (!nome.trim()) return;
-              rodar(() => criarRota({ nome, cor }), "Rota criada.");
+              rodar(() => criarRota({ nome, cor, dias_semana: dias }), "Rota criada.");
               setNome("");
+              setDias([]);
               setCor(CORES_ROTA[(rotas.length + 1) % CORES_ROTA.length]);
             }}
           >
             <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da rota (ex.: Penha Centro)" maxLength={60} />
             <Cores valor={cor} onChange={setCor} />
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">Dias em que essa rota sai (nenhum = todos):</span>
+              <Dias valor={dias} onChange={setDias} />
+            </div>
             <Button type="submit" size="sm" disabled={isPending || !nome.trim()} className="self-start">
               <Plus size={14} /> Criar rota
             </Button>
@@ -164,7 +199,7 @@ export function RotasView({
           </div>
           {semBairro > 0 && (
             <p className="text-xs text-muted-foreground">
-              {semBairro} cliente(s) sem bairro no cadastro ficam em &quot;Sem rota&quot; (ou escolha a rota no cadastro deles).
+              {semBairro}&nbsp;cliente(s) sem bairro no cadastro ficam em &quot;Sem rota&quot; (ou escolha a rota no cadastro deles).
             </p>
           )}
           {rotas.length === 0 && <p className="text-sm text-warning-foreground">Crie uma rota para começar a ligar os bairros.</p>}
@@ -176,18 +211,27 @@ export function RotasView({
                 <div key={b.chave} className="flex flex-wrap items-center gap-3 py-2">
                   <MapPin size={15} className="shrink-0 text-muted-foreground" />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm font-medium">{b.grafias[0] ?? b.chave}</span>
+                    <span className="text-sm font-medium">
+                      {b.grafias[0] ?? b.chave}
+                      {b.cidades[0] ? <span className="font-normal text-muted-foreground"> · {b.cidades[0]}</span> : null}
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       {b.clientes} cliente{b.clientes === 1 ? "" : "s"}
-                      {b.cidades.length ? ` · ${b.cidades.join(", ")}` : ""}
                       {b.grafias.length > 1 ? ` · também: ${b.grafias.slice(1).join(", ")}` : ""}
                     </span>
                   </span>
                   <FormSelect
                     className="w-52"
-                    value={mapa[b.chave] ?? "nenhuma"}
+                    value={rotaDaLinha(b) ?? "nenhuma"}
                     disabled={isPending || rotas.length === 0}
-                    onValueChange={(v) => rodar(() => ligarBairro(b.chave, v === "nenhuma" ? null : v))}
+                    onValueChange={(v) =>
+                      rodar(() =>
+                        ligarBairro(b.chave, v === "nenhuma" ? null : v, {
+                          chaveAntiga: b.chaveAntiga,
+                          irmaos: bairros.filter((x) => x.chaveAntiga === b.chaveAntiga && x.chave !== b.chave).map((x) => x.chave),
+                        })
+                      )
+                    }
                     options={[{ value: "nenhuma", label: "Sem rota" }, ...rotas.map((r) => ({ value: r.id, label: r.nome }))]}
                   />
                 </div>

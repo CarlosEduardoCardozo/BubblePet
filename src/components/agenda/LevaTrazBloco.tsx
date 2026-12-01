@@ -8,7 +8,8 @@ import { Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormSelect } from "@/components/shared/FormSelect";
-import { atualizarLevaTraz } from "@/app/(app)/agenda/actions";
+import { atualizarLevaTraz, atualizarRotaAgendamento } from "@/app/(app)/agenda/actions";
+import { rotasDoDia, type Rota } from "@/lib/rotas";
 import {
   OPCOES_LEVA_TRAZ,
   ROTULO_BUSCA,
@@ -32,13 +33,34 @@ export function LevaTrazBloco({
   transporte: t,
   totalFotos,
   onAtualizado,
+  rotas = [],
+  rotaId = null,
+  rotaCliente = null,
+  diaSemana,
 }: {
   agendamentoId: string;
   levaTraz: LevaTraz | null;
   transporte: Transporte;
   totalFotos: number;
   onAtualizado: () => void;
+  rotas?: Rota[];
+  rotaId?: string | null;
+  rotaCliente?: Rota | null;
+  diaSemana?: number;
 }) {
+  const [salvandoRota, startRota] = useTransition();
+  const rotasDia = diaSemana ? rotasDoDia(rotas, diaSemana) : rotas;
+  const opcoesRota = rotaId && !rotasDia.some((r) => r.id === rotaId) ? [...rotasDia, ...rotas.filter((r) => r.id === rotaId)] : rotasDia;
+  function trocarRota(v: string) {
+    startRota(async () => {
+      const r = await atualizarRotaAgendamento(agendamentoId, v === "auto" ? null : v);
+      if ("error" in r) toast.error(r.error);
+      else {
+        toast.success("Rota do atendimento atualizada.");
+        onAtualizado();
+      }
+    });
+  }
   const [modo, setModo] = useState(levaTraz ?? "nao");
   const [enderecoOutro, setEnderecoOutro] = useState(t.enderecoOutro ?? "");
   const [mostrarEndereco, setMostrarEndereco] = useState(!!t.enderecoOutro);
@@ -103,6 +125,20 @@ export function LevaTrazBloco({
             Buscar ou entregar em outro endereço neste dia
           </button>
         ))}
+      {atual && !alterado && rotas.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground">Rota</span>
+          <FormSelect
+            value={rotaId ?? "auto"}
+            onValueChange={trocarRota}
+            disabled={salvandoRota}
+            options={[
+              { value: "auto", label: `Rota do cliente (${rotaCliente?.nome ?? "sem rota"})` },
+              ...opcoesRota.map((r) => ({ value: r.id, label: r.nome })),
+            ]}
+          />
+        </div>
+      )}
       {alterado && (
         <Button size="sm" onClick={salvar} disabled={isPending} className="self-end">
           {isPending ? "Salvando..." : "Salvar"}

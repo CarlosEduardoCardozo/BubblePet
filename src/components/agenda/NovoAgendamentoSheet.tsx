@@ -42,6 +42,7 @@ import {
 } from "@/app/(app)/agenda/actions";
 import { NovoClientePet } from "./NovoClientePet";
 import { OPCOES_LEVA_TRAZ, servicoEhLevaTraz } from "@/lib/leva-traz";
+import { rotasDoDia, type Rota } from "@/lib/rotas";
 import {
   AdicionaisEditor,
   adicionaisDasLinhas,
@@ -76,6 +77,7 @@ export function NovoAgendamentoSheet({
   ocupados,
   whatsappConectado,
   avisos,
+  rotas = [],
   onSaved,
 }: {
   open: boolean;
@@ -88,6 +90,7 @@ export function NovoAgendamentoSheet({
   ocupados: Ocupado[];
   whatsappConectado: boolean;
   avisos: AvisosConfig;
+  rotas?: Rota[];
   onSaved: () => void;
 }) {
   const [isPending, startTransition] = useTransition();
@@ -119,6 +122,7 @@ export function NovoAgendamentoSheet({
   const [ultimo, setUltimo] = useState<{ servicoNome: string; data: string } | null>(null);
   // Leva e traz: vem do cadastro do tutor ou do plano do pet; dá pra trocar aqui.
   const [levaTraz, setLevaTraz] = useState("nao");
+  const [rotaEscolhida, setRotaEscolhida] = useState("auto");
   const [levaTrazInfo, setLevaTrazInfo] = useState<{ origem: "tutor" | "plano" | null; temEndereco: boolean } | null>(null);
   const [buscandoHorario, setBuscandoHorario] = useState(false);
 
@@ -313,6 +317,7 @@ export function NovoAgendamentoSheet({
       setUltimo(null);
       setLevaTraz("nao");
       setLevaTrazInfo(null);
+      setRotaEscolhida("auto");
     }
     onOpenChange(next);
   }
@@ -386,6 +391,7 @@ export function NovoAgendamentoSheet({
     if (repetir !== "nao") formData.set("vezes", String(nVezes));
     if (whatsappConectado && avisar) formData.set("avisar", "on");
     if (levaTraz !== "nao") formData.set("leva_traz", levaTraz);
+    if (levaTraz !== "nao" && rotaEscolhida !== "auto") formData.set("rota_id", rotaEscolhida);
     // Lembretes automáticos escolhidos para este agendamento ("24,4"; vazio = nenhum).
     if (whatsappConectado) formData.set("lembretes", lembretesSel.join(","));
 
@@ -749,6 +755,20 @@ export function NovoAgendamentoSheet({
                 onValueChange={setLevaTraz}
                 options={OPCOES_LEVA_TRAZ.map((o) => ({ value: o.valor || "nao", label: o.label }))}
               />
+              {levaTraz !== "nao" && rotas.length > 0 && (
+                <FormSelect
+                  id="rota_id"
+                  value={rotaEscolhida}
+                  onValueChange={setRotaEscolhida}
+                  options={[
+                    { value: "auto", label: "Rota do cliente (pelo bairro)" },
+                    ...(data ? rotasDoDia(rotas, DateTime.fromISO(data, { zone: ZONE }).weekday) : rotas).map((r) => ({
+                      value: r.id,
+                      label: r.nome,
+                    })),
+                  ]}
+                />
+              )}
               {levaTraz !== "nao" && levaTrazInfo && (
                 <p className={cn("text-xs", levaTrazInfo.temEndereco ? "text-muted-foreground" : "text-amber-600")}>
                   {!levaTrazInfo.temEndereco
