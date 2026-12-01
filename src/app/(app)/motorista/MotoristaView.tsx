@@ -17,6 +17,7 @@ import {
   Navigation,
   PawPrint,
   Phone,
+  Search,
   Truck,
   Undo2,
   X,
@@ -52,6 +53,7 @@ import {
   type LevaTraz,
   type Transporte,
 } from "@/lib/leva-traz";
+import { agruparPorRota, type Rota } from "@/lib/rotas";
 import { desfazerPasso, passoBusca, passoEntrega, registrarMidiaMotorista, removerMidiaMotorista, type ResultadoPasso } from "./actions";
 
 const ZONE = "America/Sao_Paulo";
@@ -77,6 +79,7 @@ export type ParadaMotorista = {
   tutor: { nome: string; telefone: string; observacoes: string | null; endereco: EnderecoTutor };
   transporte: Transporte;
   midias: MidiaMotorista[];
+  rota: Rota;
 };
 
 type Lado = "busca" | "entrega";
@@ -119,6 +122,8 @@ export function MotoristaView({
   ehHoje,
   dataLonga,
   whatsappConectado,
+  temRotas = false,
+  podeConfigurarRotas = false,
 }: {
   paradas: ParadaMotorista[];
   petshopId: string;
@@ -126,9 +131,12 @@ export function MotoristaView({
   ehHoje: boolean;
   dataLonga: string;
   whatsappConectado: boolean;
+  temRotas?: boolean;
+  podeConfigurarRotas?: boolean;
 }) {
   const router = useRouter();
   const [lado, setLado] = useState<Lado>("busca");
+  const [busca, setBusca] = useState("");
   const [pedido, setPedido] = useState<Pedido | null>(null);
 
   // A recepção muda as etapas (banho, pronto...): a lista se atualiza sozinha.
@@ -143,7 +151,19 @@ export function MotoristaView({
     // Quem já está pronto sobe para o topo.
     .sort((a, b) => Number(b.etapa === "pronto") - Number(a.etapa === "pronto") || a.inicio.localeCompare(b.inicio));
 
-  const lista = lado === "busca" ? buscas : entregas;
+  const termo = busca
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  const bateBusca = (p: ParadaMotorista) =>
+    !termo ||
+    `${p.pet.nome} ${p.tutor.nome} ${p.tutor.endereco.bairro ?? ""} ${p.tutor.endereco.endereco ?? ""} ${p.rota.nome}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .includes(termo);
+  const lista = (lado === "busca" ? buscas : entregas).filter(bateBusca);
   const concluido = (p: ParadaMotorista) =>
     lado === "busca"
       ? ["no_petshop", "falhou"].includes(estadoBusca(p.transporte))
@@ -219,7 +239,21 @@ export function MotoristaView({
         })}
       </div>
 
-      {lista.length === 0 ? (
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pet, tutor, bairro ou rota" className="pl-9" />
+        </div>
+        {podeConfigurarRotas && (
+          <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/motorista/rotas" />}>
+            <MapPin size={14} /> Rotas
+          </Button>
+        )}
+      </div>
+
+      {lista.length === 0 && busca ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">Nenhum pet com essa busca.</p>
+      ) : lista.length === 0 ? (
         <EmptyState
           icon={Truck}
           title={lado === "busca" ? "Nenhum pet para buscar" : "Nenhum pet para entregar"}
@@ -227,16 +261,36 @@ export function MotoristaView({
         />
       ) : (
         <>
-          {abertos.map((p, i) => (
-            <ParadaCard
-              key={`${lado}-${p.id}`}
-              ordem={i + 1}
-              parada={p}
-              lado={lado}
-              onPedir={setPedido}
-              onAtualizado={() => router.refresh()}
-            />
-          ))}
+          {temRotas
+            ? agruparPorRota(abertos, (p) => p.rota).map(({ rota, itens }) => (
+                <section key={rota.id} className="flex flex-col gap-3">
+                  <h2 className="flex items-center gap-2 px-1 text-sm font-bold">
+                    <span className="size-3 rounded-full" style={{ backgroundColor: rota.cor }} />
+                    {rota.nome}
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">{itens.length}</span>
+                  </h2>
+                  {itens.map((p, i) => (
+                    <ParadaCard
+                      key={`${lado}-${p.id}`}
+                      ordem={i + 1}
+                      parada={p}
+                      lado={lado}
+                      onPedir={setPedido}
+                      onAtualizado={() => router.refresh()}
+                    />
+                  ))}
+                </section>
+              ))
+            : abertos.map((p, i) => (
+                <ParadaCard
+                  key={`${lado}-${p.id}`}
+                  ordem={i + 1}
+                  parada={p}
+                  lado={lado}
+                  onPedir={setPedido}
+                  onAtualizado={() => router.refresh()}
+                />
+              ))}
           {abertos.length === 0 && (
             <p className="glass rounded-card px-4 py-3 text-center text-sm font-medium">
               {lado === "busca" ? "Todas as buscas do dia feitas. 🐾" : "Todas as entregas do dia feitas. 🐾"}

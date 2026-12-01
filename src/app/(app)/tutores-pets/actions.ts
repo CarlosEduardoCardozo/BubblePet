@@ -42,6 +42,7 @@ type TutorFormResult =
         complemento?: string | null;
         referencia?: string | null;
         leva_traz_padrao?: string | null;
+        rota_id?: string | null;
       };
     };
 
@@ -90,6 +91,10 @@ function readTutorForm(formData: FormData): TutorFormResult {
             complemento: parsed.data.complemento || null,
             referencia: parsed.data.referencia || null,
             leva_traz_padrao: lerLevaTraz(parsed.data.leva_traz_padrao),
+            // "auto" (ou sem o campo) = segue a rota do bairro.
+            ...(formData.has("rota_id")
+              ? { rota_id: /^[0-9a-f-]{36}$/i.test(String(formData.get("rota_id"))) ? String(formData.get("rota_id")) : null }
+              : {}),
           }
         : {}),
     },

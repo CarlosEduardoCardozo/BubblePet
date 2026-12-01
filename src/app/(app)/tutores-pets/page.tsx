@@ -18,7 +18,7 @@ export default async function TutoresPetsPage({
   let query = supabase
     .from("tutores")
     .select(
-      "id, nome, telefone, email, cpf, observacoes, endereco, bairro, cidade, complemento, referencia, leva_traz_padrao, pets(id, nome, especie, raca, porte, nascimento, observacoes, ativo, avisos_leva_traz, assinaturas(status, planos(nome)))",
+      "id, nome, telefone, email, cpf, observacoes, endereco, bairro, cidade, complemento, referencia, leva_traz_padrao, rota_id, pets(id, nome, especie, raca, porte, nascimento, observacoes, ativo, avisos_leva_traz, assinaturas(status, planos(nome)))",
       { count: "exact" }
     )
     .eq("ativo", true)
@@ -77,6 +77,7 @@ export default async function TutoresPetsPage({
     }
   }
 
+  const { data: rotas } = await supabase.from("rotas").select("id, nome").eq("ativo", true).order("ordem");
   const { data: planos } = await supabase
     .from("planos")
     .select("id, nome, creditos_mes, preco_centavos")
@@ -92,6 +93,7 @@ export default async function TutoresPetsPage({
       page={page}
       totalPages={totalPages}
       planos={planos ?? []}
+      rotas={rotas ?? []}
     />
   );
 }

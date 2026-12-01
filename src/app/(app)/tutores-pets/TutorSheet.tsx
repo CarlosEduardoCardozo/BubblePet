@@ -24,10 +24,12 @@ export function TutorSheet({
   open,
   onOpenChange,
   tutor,
+  rotas = [],
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tutor?: Tutor | null;
+  rotas?: { id: string; nome: string }[];
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +170,17 @@ export function TutorSheet({
               />
               <span className="text-xs text-muted-foreground">Já vem marcado quando você agenda um pet deste cliente.</span>
             </div>
+            {rotas.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rota_id">Rota</Label>
+                <FormSelect
+                  id="rota_id"
+                  name="rota_id"
+                  defaultValue={tutor?.rota_id ?? "auto"}
+                  options={[{ value: "auto", label: "Pela rota do bairro" }, ...rotas.map((r) => ({ value: r.id, label: r.nome }))]}
+                />
+              </div>
+            )}
           </fieldset>
           {error && (
             <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
