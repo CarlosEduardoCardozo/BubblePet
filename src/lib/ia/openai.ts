@@ -61,7 +61,11 @@ export async function gerarJson<T>(params: {
     const corpo = await resposta.text().catch(() => "");
     console.error("OpenAI respondeu", resposta.status, corpo.slice(0, 500));
     if (resposta.status === 401) throw new IaIndisponivel("A chave da OpenAI foi recusada. Confira OPENAI_API_KEY.");
-    if (resposta.status === 429) throw new Error("A IA está sem crédito ou com muitos pedidos agora. Tente de novo em instantes.");
+    if (resposta.status === 429) throw new Error(
+        /insufficient_quota|credit_balance/.test(corpo)
+          ? "A conta da OpenAI está sem crédito. Adicione crédito em platform.openai.com para a IA voltar a funcionar."
+          : "A IA está com muitos pedidos agora. Tente de novo em instantes."
+      );
     throw new Error("A IA não respondeu. Tente de novo.");
   }
 
