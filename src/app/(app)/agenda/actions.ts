@@ -239,7 +239,12 @@ function rotuloData(d: Date): string {
  * saldo_plano); sem crédito naquela data, entra como avulso e avisa. Datas
  * com o horário lotado são puladas e avisadas; o resto da série é criado.
  */
-async function criarAgendamentos(formData: FormData, usarPlano: boolean): Promise<ResultadoCriacao> {
+async function criarAgendamentos(
+  formData: FormData,
+  usarPlano: boolean,
+  /** Continuar uma série: usa o id dela e trata até uma data só como parte da série. */
+  opts: { recorrenciaId?: string; serie?: boolean } = {}
+): Promise<ResultadoCriacao> {
   const form = lerFormulario(formData);
   if ("error" in form) return { error: form.error ?? "Dados inválidos" };
   const { dados, inicio, adicionais, pedidosExtras, valor } = form;
@@ -256,7 +261,8 @@ async function criarAgendamentos(formData: FormData, usarPlano: boolean): Promis
   const duracaoTotal = servico.duracaoMin + duracaoServicosExtras(Array.from(infos.values()));
 
   const avisosEscolhidos = lembretesDoFormulario(formData);
-  const recorrenciaId = datas.length > 1 ? crypto.randomUUID() : null;
+  const recorrenciaId = opts.recorrenciaId ?? (datas.length > 1 ? crypto.randomUUID() : null);
+  const emSerie = datas.length > 1 || !!opts.serie;
   const criados: string[] = [];
   const avisos: string[] = [];
   let primeiroErro: string | null = null;
@@ -285,7 +291,7 @@ async function criarAgendamentos(formData: FormData, usarPlano: boolean): Promis
         if (Object.keys(extras).length > 0) {
           await supabase.from("agendamentos").update(extras).eq("id", id);
         }
-      } else if (!error?.message?.includes("Sem créditos") || datas.length === 1) {
+      } else if (!error?.message?.includes("Sem créditos") || !emSerie) {
         const msg = mensagemErroBanco(error);
         primeiroErro ??= msg;
         avisos.push(`${rotuloData(data)}: ${msg}`);
@@ -338,7 +344,7 @@ async function criarAgendamentos(formData: FormData, usarPlano: boolean): Promis
   avisarDepois(formData, petshopId, criados[0]);
   revalidatePath("/agenda");
   revalidatePath("/dashboard");
-  return { success: true, criados: criados.length, avisos: datas.length > 1 ? avisos : [] };
+  return { success: true, criados: criados.length, avisos: emSerie ? avisos : [] };
 }
 
 export async function createAgendamento(formData: FormData): Promise<ResultadoCriacao> {
@@ -992,4 +998,119 @@ export async function atualizarLevaTraz(
   revalidatePath("/agenda");
   revalidatePath("/motorista");
   return { success: true };
+}
+
+const repetirSchema = z.object({
+  regra: z.enum(["semanal", "quinzenal", "mensal"]),
+  vezes: z.number().int().min(1, "Escolha quantas datas.").max(MAX_REPETICOES, `No máximo ${MAX_REPETICOES} datas de cada vez.`),
+});
+
+export type InfoSerie = {
+  recorrenciaId: string | null;
+  datas: { id: string; inicio: string; status: string }[];
+  regraDetectada: keyof typeof REPETICOES | null;
+};
+
+/** A série de um atendimento: as datas dela e o ritmo (semanal, quinzenal, mensal). */
+export async function serieDoAgendamento(id: string): Promise<{ error: string } | ({ success: true } & InfoSerie)> {
+  const bloqueio = await semPermissao("agenda");
+  if (bloqueio) return bloqueio;
+  if (!z.string().uuid().safeParse(id).success) return { error: "Atendimento inválido." };
+  const supabase = await createClient();
+  const { data: ag } = await supabase.from("agendamentos").select("id, recorrencia_id").eq("id", id).maybeSingle();
+  if (!ag) return { error: "Atendimento não encontrado." };
+  if (!ag.recorrencia_id) return { success: true, recorrenciaId: null, datas: [], regraDetectada: null };
+  const { data } = await supabase
+    .from("agendamentos")
+    .select("id, inicio, status")
+    .eq("recorrencia_id", ag.recorrencia_id)
+    .order("inicio");
+  const datas = data ?? [];
+  const ativas = datas.filter((d) => d.status !== "cancelado");
+  let regraDetectada: InfoSerie["regraDetectada"] = null;
+  if (ativas.length >= 2) {
+    const semanas = Math.round(
+      DateTime.fromISO(ativas[1].inicio).diff(DateTime.fromISO(ativas[0].inicio), "weeks").weeks
+    );
+    regraDetectada = semanas === 1 ? "semanal" : semanas === 2 ? "quinzenal" : semanas === 4 ? "mensal" : null;
+  }
+  return { success: true, recorrenciaId: ag.recorrencia_id, datas, regraDetectada };
+}
+
+/**
+ * Repete um atendimento: vira série (se ainda não era) e ganha mais datas
+ * depois da última da série, no ritmo escolhido. Cada data nova copia pet,
+ * serviço, horário, extras, valor, leva e traz e lembretes, e usa o crédito
+ * do plano como na criação (sem crédito naquela data, entra como avulso).
+ */
+export async function repetirAgendamento(
+  id: string,
+  dados: { regra: "semanal" | "quinzenal" | "mensal"; vezes: number }
+): Promise<ResultadoCriacao> {
+  const bloqueio = await semPermissao("agenda");
+  if (bloqueio) return bloqueio;
+  if (!z.string().uuid().safeParse(id).success) return { error: "Atendimento inválido." };
+  const parsed = repetirSchema.safeParse(dados);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+
+  const supabase = await createClient();
+  const { data: ag } = await supabase
+    .from("agendamentos")
+    .select("id, pet_id, servico_id, inicio, observacoes, valor_centavos, origem_plano, adicionais, servicos_extras, recorrencia_id, leva_traz, avisos, status")
+    .eq("id", id)
+    .maybeSingle();
+  if (!ag) return { error: "Atendimento não encontrado." };
+  if (ag.status === "cancelado") return { error: "Atendimento cancelado não pode virar série." };
+
+  // A série continua depois da última data dela (ou deste atendimento, se não tem série).
+  let base = ag.inicio as string;
+  if (ag.recorrencia_id) {
+    const { data: ultima } = await supabase
+      .from("agendamentos")
+      .select("inicio")
+      .eq("recorrencia_id", ag.recorrencia_id)
+      .neq("status", "cancelado")
+      .order("inicio", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (ultima?.inicio && ultima.inicio > base) base = ultima.inicio;
+  }
+  const regra = REPETICOES[parsed.data.regra];
+  const primeira = DateTime.fromISO(base).setZone(ZONE).plus({ weeks: regra.semanas });
+
+  const recorrenciaId = (ag.recorrencia_id as string | null) ?? crypto.randomUUID();
+  if (!ag.recorrencia_id) {
+    const { error } = await supabase.from("agendamentos").update({ recorrencia_id: recorrenciaId }).eq("id", ag.id);
+    if (error) return { error: mensagemErroBanco(error) };
+  }
+
+  const form = new FormData();
+  form.set("pet_id", ag.pet_id);
+  form.set("servico_id", ag.servico_id);
+  form.set("inicio", primeira.toISO()!);
+  form.set("observacoes", ag.observacoes ?? "");
+  const adicionais = lerAdicionais(ag.adicionais);
+  form.set("adicionais", JSON.stringify(adicionais.ok ? adicionais.adicionais : []));
+  form.set(
+    "servicos_extras",
+    JSON.stringify(
+      doBanco(ag.servicos_extras).map((e) => ({
+        servicoId: e.servicoId,
+        valorCentavos: e.assinaturaId ? null : e.valorCentavos,
+        usarPlano: !!e.assinaturaId,
+      }))
+    )
+  );
+  if (!ag.origem_plano && ag.valor_centavos != null) form.set("valor", String(ag.valor_centavos));
+  if (parsed.data.vezes > 1) {
+    form.set("repetir", parsed.data.regra);
+    form.set("vezes", String(parsed.data.vezes));
+  } else {
+    form.set("repetir", "nao");
+  }
+  if (ag.leva_traz) form.set("leva_traz", ag.leva_traz as string);
+  const lembretes = (ag.avisos as { lembretes?: unknown } | null)?.lembretes;
+  if (Array.isArray(lembretes)) form.set("lembretes", lembretes.filter((h) => typeof h === "number").join(","));
+
+  return criarAgendamentos(form, !!ag.origem_plano, { recorrenciaId, serie: true });
 }
