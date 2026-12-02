@@ -58,6 +58,7 @@ import { LembreteButton } from "./LembreteButton";
 import { FidelidadeBloco } from "./FidelidadeBloco";
 import { ChegadaBloco } from "./ChegadaBloco";
 import { LevaTrazBloco } from "./LevaTrazBloco";
+import { rotaDoCliente, type MapaBairros, type Rota } from "@/lib/rotas";
 import { RecorrenciaBloco } from "./RecorrenciaBloco";
 import { AvisosBloco } from "./AvisosBloco";
 import type { AvisosConfig } from "@/lib/avisos";
@@ -105,6 +106,8 @@ export function AgendamentoDetailSheet({
   avisos,
   petshopId,
   whatsappConectado,
+  rotas = [],
+  mapaBairros = {},
   onAtualizado,
   onChanged,
 }: {
@@ -118,6 +121,8 @@ export function AgendamentoDetailSheet({
   avisos: AvisosConfig;
   petshopId: string;
   whatsappConectado: boolean;
+  rotas?: Rota[];
+  mapaBairros?: MapaBairros;
   /** Recarrega a agenda sem fechar a folha. */
   onAtualizado?: () => void;
   onChanged: () => void;
@@ -512,6 +517,11 @@ export function AgendamentoDetailSheet({
                   transporte={dados.transporte}
                   totalFotos={dados.midiasMotorista.length}
                   onAtualizado={() => onAtualizado?.()}
+                  rotas={rotas}
+                  rotaId={dados.rotaId}
+                  rotaCliente={rotaDoCliente({ bairro: dados.tutorBairro, cidade: dados.tutorCidade, rota_id: dados.tutorRotaId }, rotas, mapaBairros)}
+                  diaSemana={DateTime.fromISO(dados.inicio).setZone(ZONE).weekday}
+                  emSerie={!!dados.recorrenciaId}
                 />
               )}
 

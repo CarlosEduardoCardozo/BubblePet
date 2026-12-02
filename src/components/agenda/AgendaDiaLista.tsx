@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { DateTime } from "luxon";
 import { MapPin, PawPrint, Search, Settings2, Truck } from "lucide-react";
@@ -15,7 +15,9 @@ import {
   temBusca,
   temEntrega,
 } from "@/lib/leva-traz";
-import { agruparPorRota, rotaDoCliente, type MapaBairros, type Rota } from "@/lib/rotas";
+import { agruparPorRota, rotaDoAgendamento, rotaDoCliente, rotasDoDia, type MapaBairros, type Rota } from "@/lib/rotas";
+import { toast } from "sonner";
+import { atualizarRotaAgendamento } from "@/app/(app)/agenda/actions";
 import type { AgendamentoEvent } from "./AgendaView";
 
 const ZONE = "America/Sao_Paulo";
@@ -26,13 +28,27 @@ function normalizar(t: string) {
 }
 
 /** Cartão de um atendimento: nome inteiro, status pela cor da borda. */
-function Cartao({ e, mostrarHora, mostrarBairro, onAbrir }: { e: AgendamentoEvent; mostrarHora?: boolean; mostrarBairro?: boolean; onAbrir: () => void }) {
+function Cartao({
+  e,
+  mostrarHora,
+  mostrarBairro,
+  onAbrir,
+  seletorRota,
+}: {
+  e: AgendamentoEvent;
+  mostrarHora?: boolean;
+  mostrarBairro?: boolean;
+  onAbrir: () => void;
+  seletorRota?: React.ReactNode;
+}) {
   const t = e.transporte;
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onAbrir}
-      className="flex min-w-0 flex-col gap-1 rounded-xl border border-l-4 bg-white/70 px-3 py-2 text-left text-sm transition-colors hover:border-primary/50 dark:bg-white/5"
+      onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && onAbrir()}
+      className="flex min-w-0 cursor-pointer flex-col gap-1 rounded-xl border border-l-4 bg-white/70 px-3 py-2 text-left text-sm transition-colors hover:border-primary/50 dark:bg-white/5"
       style={{ borderLeftColor: STATUS_COLORS[e.status] }}
       title={STATUS_LABELS[e.status]}
     >
@@ -62,7 +78,51 @@ function Cartao({ e, mostrarHora, mostrarBairro, onAbrir }: { e: AgendamentoEven
           )}
         </span>
       )}
-    </button>
+      {seletorRota && (
+        <div onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} className="pt-1">
+          {seletorRota}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Troca a rota de um atendimento ali mesmo (rotas do dia + "rota do cliente"). */
+function SeletorRota({
+  e,
+  rotasDia,
+  rotaCliente,
+  onAtualizado,
+}: {
+  e: AgendamentoEvent;
+  rotasDia: Rota[];
+  rotaCliente: Rota;
+  onAtualizado: () => void;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const atual = e.rotaId ?? "auto";
+  return (
+    <select
+      value={atual}
+      disabled={isPending}
+      aria-label={`Rota do ${e.petNome}`}
+      onChange={(ev) => {
+        const v = ev.target.value;
+        startTransition(async () => {
+          const r = await atualizarRotaAgendamento(e.id, v === "auto" ? null : v);
+          if ("error" in r) toast.error(r.error);
+          else onAtualizado();
+        });
+      }}
+      className="h-7 w-full rounded-lg border border-border bg-white px-2 text-xs dark:bg-white/5"
+    >
+      <option value="auto">Rota do cliente ({rotaCliente.nome})</option>
+      {rotasDia.map((r) => (
+        <option key={r.id} value={r.id}>
+          {r.nome}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -78,6 +138,7 @@ export function AgendaDiaLista({
   mapa,
   podeConfigurarRotas,
   onAbrir,
+  onAtualizado,
 }: {
   modo: "lista" | "rotas";
   eventos: AgendamentoEvent[];
@@ -85,6 +146,7 @@ export function AgendaDiaLista({
   mapa: MapaBairros;
   podeConfigurarRotas: boolean;
   onAbrir: (id: string) => void;
+  onAtualizado: () => void;
 }) {
   const [busca, setBusca] = useState("");
 
@@ -106,10 +168,13 @@ export function AgendaDiaLista({
 
   const comLevaTraz = filtrados.filter((e) => e.levaTraz);
   const semLevaTraz = filtrados.filter((e) => !e.levaTraz);
-  const porRota = useMemo(
-    () => agruparPorRota(comLevaTraz, (e) => rotaDoCliente({ bairro: e.tutorBairro, rota_id: e.tutorRotaId }, rotas, mapa)),
-    [comLevaTraz, rotas, mapa]
-  );
+  const clienteDe = (e: AgendamentoEvent) => ({ bairro: e.tutorBairro, cidade: e.tutorCidade, rota_id: e.tutorRotaId });
+  const porRota = agruparPorRota(comLevaTraz, (e) => rotaDoAgendamento(e.rotaId, clienteDe(e), rotas, mapa));
+  // Rotas que saem nesse dia da semana (as outras não aparecem no seletor).
+  const diaSemana = eventos[0] ? DateTime.fromISO(eventos[0].inicio).setZone(ZONE).weekday : DateTime.now().setZone(ZONE).weekday;
+  const rotasDia = rotasDoDia(rotas, diaSemana);
+  const opcoesDe = (e: AgendamentoEvent) =>
+    e.rotaId && !rotasDia.some((r) => r.id === e.rotaId) ? [...rotasDia, ...rotas.filter((r) => r.id === e.rotaId)] : rotasDia;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -170,7 +235,23 @@ export function AgendaDiaLista({
                   </h3>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                     {itens.map((e) => (
-                      <Cartao key={e.id} e={e} mostrarHora mostrarBairro onAbrir={() => onAbrir(e.id)} />
+                      <Cartao
+                        key={e.id}
+                        e={e}
+                        mostrarHora
+                        mostrarBairro
+                        onAbrir={() => onAbrir(e.id)}
+                        seletorRota={
+                          rotas.length > 0 ? (
+                            <SeletorRota
+                              e={e}
+                              rotasDia={opcoesDe(e)}
+                              rotaCliente={rotaDoCliente(clienteDe(e), rotas, mapa)}
+                              onAtualizado={onAtualizado}
+                            />
+                          ) : null
+                        }
+                      />
                     ))}
                   </div>
                 </section>

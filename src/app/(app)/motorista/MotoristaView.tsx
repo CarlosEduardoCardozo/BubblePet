@@ -54,6 +54,7 @@ import {
   type Transporte,
 } from "@/lib/leva-traz";
 import { agruparPorRota, type Rota } from "@/lib/rotas";
+import { AdicionarParada, type PetParaParada, type ServicoParaParada } from "./AdicionarParada";
 import { desfazerPasso, passoBusca, passoEntrega, registrarMidiaMotorista, removerMidiaMotorista, type ResultadoPasso } from "./actions";
 
 const ZONE = "America/Sao_Paulo";
@@ -124,6 +125,9 @@ export function MotoristaView({
   whatsappConectado,
   temRotas = false,
   podeConfigurarRotas = false,
+  rotas = [],
+  petsParaParada = [],
+  servicos = [],
 }: {
   paradas: ParadaMotorista[];
   petshopId: string;
@@ -133,6 +137,9 @@ export function MotoristaView({
   whatsappConectado: boolean;
   temRotas?: boolean;
   podeConfigurarRotas?: boolean;
+  rotas?: Rota[];
+  petsParaParada?: PetParaParada[];
+  servicos?: ServicoParaParada[];
 }) {
   const router = useRouter();
   const [lado, setLado] = useState<Lado>("busca");
@@ -166,7 +173,7 @@ export function MotoristaView({
   const lista = (lado === "busca" ? buscas : entregas).filter(bateBusca);
   const concluido = (p: ParadaMotorista) =>
     lado === "busca"
-      ? ["no_petshop", "falhou"].includes(estadoBusca(p.transporte))
+      ? ["no_petshop", "falhou"].includes(estadoBusca(p.transporte, p.etapa))
       : ["entregue", "falhou"].includes(estadoEntrega(p.transporte));
   const abertos = lista.filter((p) => !concluido(p));
   const feitos = lista.filter(concluido);
@@ -216,7 +223,7 @@ export function MotoristaView({
           const total = l === "busca" ? buscas : entregas;
           const faltam = total.filter((p) =>
             l === "busca"
-              ? !["no_petshop", "falhou"].includes(estadoBusca(p.transporte))
+              ? !["no_petshop", "falhou"].includes(estadoBusca(p.transporte, p.etapa))
               : !["entregue", "falhou"].includes(estadoEntrega(p.transporte))
           ).length;
           return (
@@ -244,6 +251,7 @@ export function MotoristaView({
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pet, tutor, bairro ou rota" className="pl-9" />
         </div>
+        <AdicionarParada dia={dia} pets={petsParaParada} servicos={servicos} rotas={rotas} />
         {podeConfigurarRotas && (
           <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/motorista/rotas" />}>
             <MapPin size={14} /> Rotas
@@ -346,8 +354,8 @@ function ParadaCard({
   const [isPending, startTransition] = useTransition();
   const t = p.transporte;
   const endereco = enderecoParaMapa(p.tutor.endereco, t.enderecoOutro);
-  const estado = lado === "busca" ? estadoBusca(t) : estadoEntrega(t);
-  const rotulo = lado === "busca" ? ROTULO_BUSCA[estadoBusca(t)] : ROTULO_ENTREGA[estadoEntrega(t)];
+  const estado = lado === "busca" ? estadoBusca(t, p.etapa) : estadoEntrega(t);
+  const rotulo = lado === "busca" ? ROTULO_BUSCA[estadoBusca(t, p.etapa)] : ROTULO_ENTREGA[estadoEntrega(t)];
   const midias = p.midias.filter((m) => m.momento === lado);
   const porte = PORTES.find((x) => x.valor === p.pet.porte)?.label.toLowerCase() ?? null;
   const detalhesPet = [p.pet.raca, porte].filter(Boolean).join(" · ");

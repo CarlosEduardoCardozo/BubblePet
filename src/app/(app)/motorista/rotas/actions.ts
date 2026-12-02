@@ -12,6 +12,7 @@ type Resultado = { error: string } | { success: true };
 const rotaSchema = z.object({
   nome: z.string().trim().min(1, "Dê um nome para a rota.").max(60),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  dias_semana: z.array(z.number().int().min(1).max(7)).max(7).default([]),
 });
 
 function revalidar() {
@@ -20,7 +21,7 @@ function revalidar() {
   revalidatePath("/agenda");
 }
 
-export async function criarRota(dados: { nome: string; cor: string }): Promise<Resultado> {
+export async function criarRota(dados: { nome: string; cor: string; dias_semana?: number[] }): Promise<Resultado> {
   const bloqueio = await semPermissao("configuracoes");
   if (bloqueio) return bloqueio;
   const parsed = rotaSchema.safeParse(dados);
@@ -34,7 +35,7 @@ export async function criarRota(dados: { nome: string; cor: string }): Promise<R
   return { success: true };
 }
 
-export async function atualizarRota(id: string, dados: { nome: string; cor: string }): Promise<Resultado> {
+export async function atualizarRota(id: string, dados: { nome: string; cor: string; dias_semana?: number[] }): Promise<Resultado> {
   const bloqueio = await semPermissao("configuracoes");
   if (bloqueio) return bloqueio;
   const parsed = rotaSchema.safeParse(dados);
@@ -75,14 +76,38 @@ export async function apagarRota(id: string): Promise<Resultado> {
   return { success: true };
 }
 
-/** Liga (ou desliga, com rotaId null) um bairro a uma rota. */
-export async function ligarBairro(bairroChave: string, rotaId: string | null): Promise<Resultado> {
+/**
+ * Liga (ou desliga, com rotaId null) um bairro + cidade a uma rota. Se a
+ * linha herdava uma ligação antiga só pelo bairro, ela é desfeita e as
+ * outras cidades com o mesmo bairro ficam com a rota que já tinham.
+ */
+export async function ligarBairro(
+  bairroChave: string,
+  rotaId: string | null,
+  heranca?: { chaveAntiga: string; irmaos: string[] }
+): Promise<Resultado> {
   const bloqueio = await semPermissao("configuracoes");
   if (bloqueio) return bloqueio;
   const chave = bairroChave.trim().slice(0, 80);
   if (!chave) return { error: "Bairro inválido." };
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
+
+  const antiga = heranca?.chaveAntiga?.trim().slice(0, 80);
+  if (antiga && antiga !== chave) {
+    const { data: ligacaoAntiga } = await supabase.from("rota_bairros").select("rota_id").eq("bairro_chave", antiga).maybeSingle();
+    if (ligacaoAntiga) {
+      const irmaos = (heranca?.irmaos ?? []).map((c) => c.trim().slice(0, 80)).filter((c) => c && c !== chave);
+      if (irmaos.length) {
+        const { data: jaLigados } = await supabase.from("rota_bairros").select("bairro_chave").in("bairro_chave", irmaos);
+        const ja = new Set((jaLigados ?? []).map((l) => l.bairro_chave));
+        const novos = irmaos.filter((c) => !ja.has(c)).map((c) => ({ petshop_id: petshopId, bairro_chave: c, rota_id: ligacaoAntiga.rota_id }));
+        if (novos.length) await supabase.from("rota_bairros").insert(novos);
+      }
+      await supabase.from("rota_bairros").delete().eq("bairro_chave", antiga);
+    }
+  }
+
   const { error } = rotaId
     ? await supabase
         .from("rota_bairros")

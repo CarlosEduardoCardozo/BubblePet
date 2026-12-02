@@ -90,7 +90,12 @@ export type AgendamentoEvent = {
   chegada: ChegadaInicial;
   /** Bairro e rota escolhida do tutor (agrupar por rota). */
   tutorBairro: string | null;
+  tutorCidade: string | null;
   tutorRotaId: string | null;
+  /** Rota escolhida neste atendimento (null = a do cliente). */
+  rotaId: string | null;
+  /** Série de que faz parte (null = avulso). */
+  recorrenciaId: string | null;
   /** Leva e traz: o que o motorista faz e por onde ele já passou. */
   levaTraz: LevaTraz | null;
   transporte: Transporte;
@@ -179,7 +184,7 @@ export function AgendaView({
     const { data, error } = await supabase
       .from("agendamentos")
       .select(
-        `id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome, bairro, rota_id)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em, momento), leva_traz, agendamento_transporte(${COLUNAS_TRANSPORTE})`
+        `id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome, bairro, cidade, rota_id)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em, momento), leva_traz, rota_id, recorrencia_id, agendamento_transporte(${COLUNAS_TRANSPORTE})`
       )
       .gte("inicio", start.toISOString())
       .lt("inicio", end.toISOString())
@@ -195,7 +200,7 @@ export function AgendaView({
       (data ?? []).map((row) => {
         const pet = row.pets as unknown as {
           nome: string;
-          tutores: { nome: string; bairro: string | null; rota_id: string | null } | null;
+          tutores: { nome: string; bairro: string | null; cidade: string | null; rota_id: string | null } | null;
         } | null;
         const servico = row.servicos as unknown as { nome: string } | null;
         const fechamento = row.fechamentos as unknown as { status: string; enviado_em: string | null } | null;
@@ -228,6 +233,9 @@ export function AgendaView({
           tutorNome: pet?.tutores?.nome ?? "",
           tutorBairro: pet?.tutores?.bairro ?? null,
           tutorRotaId: pet?.tutores?.rota_id ?? null,
+          tutorCidade: pet?.tutores?.cidade ?? null,
+          rotaId: (row.rota_id as string | null) ?? null,
+          recorrenciaId: (row.recorrencia_id as string | null) ?? null,
           servicoId: row.servico_id,
           servicoNome: [servico?.nome ?? "", ...doBanco(row.servicos_extras).map((e) => e.nome)]
             .filter(Boolean)
@@ -520,6 +528,7 @@ export function AgendaView({
                 mapa={mapaBairros}
                 podeConfigurarRotas={podeConfigurarRotas}
                 onAbrir={(id) => setDetalheId(id)}
+                onAtualizado={reload}
               />
             </div>
           )}
@@ -597,6 +606,7 @@ export function AgendaView({
         ocupados={ocupados}
         whatsappConectado={whatsappConectado}
         avisos={avisos}
+        rotas={rotas}
         onSaved={() => {
           setNovoSlot(null);
           reload();
@@ -614,6 +624,8 @@ export function AgendaView({
         avisos={avisos}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        rotas={rotas}
+        mapaBairros={mapaBairros}
         onAtualizado={reload}
         onChanged={() => {
           setDetalheId(null);

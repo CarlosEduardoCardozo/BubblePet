@@ -32,7 +32,7 @@ export default async function AgendaPage() {
 
   const horario = horarioDoPetshop(petshop);
   const [{ data: rotas }, { data: mapa }, acesso] = await Promise.all([
-    supabase.from("rotas").select("id, nome, cor, ordem").eq("ativo", true).order("ordem"),
+    supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
     acessoAtual(),
   ]);

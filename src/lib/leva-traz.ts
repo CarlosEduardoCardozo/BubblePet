@@ -120,8 +120,13 @@ export function lerTransporte(row: Record<string, unknown> | null | undefined): 
 }
 
 export type EstadoBusca = "pendente" | "a_caminho" | "buscado" | "no_petshop" | "falhou";
-export function estadoBusca(t: Transporte): EstadoBusca {
-  if (t.noPetshopEm) return "no_petshop";
+/**
+ * Situação da busca. Se o pet já está no petshop (etapa marcada no painel
+ * do dia), já saiu para entrega ou foi entregue, a busca conta como feita —
+ * mesmo que o motorista tenha pulado algum passo.
+ */
+export function estadoBusca(t: Transporte, etapa?: string | null): EstadoBusca {
+  if (t.noPetshopEm || etapa || t.entregaSaiuEm || t.entregueEm) return "no_petshop";
   if (t.buscaFalhouEm) return "falhou";
   if (t.buscadoEm) return "buscado";
   if (t.buscaSaiuEm) return "a_caminho";
