@@ -10,6 +10,9 @@ import { mensagemErroBanco } from "@/lib/db-errors";
 import { enviarMensagemWhatsapp } from "@/lib/whatsapp";
 import { templateLevaTraz } from "@/lib/whatsapp-templates";
 import { BALDE_REGISTROS } from "@/lib/chegada";
+import { DateTime } from "luxon";
+import { normalizePhoneBR } from "@/lib/phone";
+import { precoParaPorte } from "@/lib/servico-preco";
 import {
   CHECKLIST_VALORES,
   lerAvisosPet,
@@ -372,4 +375,100 @@ export async function removerMidiaMotorista(midiaId: string): Promise<{ error: s
   if (error) return { error: mensagemErroBanco(error) };
   revalidatePath("/motorista");
   return { success: true };
+}
+
+const paradaSchema = z.object({
+  petId: z.string().uuid().nullable(),
+  avulso: z
+    .object({
+      petNome: textoCurto(60),
+      tutorNome: textoCurto(120),
+      telefone: textoCurto(30),
+      endereco: textoCurto(200),
+      bairro: textoCurto(80),
+    })
+    .nullable(),
+  servicoId: z.string().uuid("Escolha o serviço."),
+  modo: z.enum(["busca", "entrega", "busca_entrega"]),
+  dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  hora: z.string().regex(/^\d{1,2}:\d{2}$/, "Horário inválido."),
+  rotaId: z.string().uuid().nullable(),
+});
+
+/**
+ * O motorista pegou mais um pet na rua: cria o atendimento do dia com leva e
+ * traz, para um pet cadastrado ou avulso (sem cadastro, completa depois).
+ */
+export async function adicionarParada(
+  dadosRaw: z.input<typeof paradaSchema>
+): Promise<{ error: string } | { success: true; petNome: string }> {
+  const bloqueio = await semPermissao("motorista", "agenda");
+  if (bloqueio) return bloqueio;
+  const parsed = paradaSchema.safeParse(dadosRaw);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  const d = parsed.data;
+  if (!d.petId && !d.avulso) return { error: "Escolha o pet ou preencha o avulso." };
+
+  const supabase = await createClient();
+  const petshopId = await getCurrentPetshopId(supabase);
+
+  let petId = d.petId;
+  let petNome = "";
+  let porte: string | null = null;
+  if (petId) {
+    const { data: pet } = await supabase.from("pets").select("id, nome, porte, ativo").eq("id", petId).maybeSingle();
+    if (!pet || !pet.ativo) return { error: "Pet não encontrado." };
+    petNome = pet.nome;
+    porte = pet.porte;
+  } else {
+    const a = d.avulso!;
+    const { data: tutor, error: erroTutor } = await supabase
+      .from("tutores")
+      .insert({
+        petshop_id: petshopId,
+        nome: a.tutorNome.length >= 2 ? a.tutorNome : "Cliente avulso",
+        telefone: normalizePhoneBR(a.telefone) ?? "",
+        endereco: a.endereco || null,
+        bairro: a.bairro || null,
+        observacoes: "Cadastro avulso pelo leva e traz: complete os dados quando souber.",
+      })
+      .select("id")
+      .single();
+    if (erroTutor || !tutor) return { error: mensagemErroBanco(erroTutor, { fallback: "Não foi possível criar o cliente avulso." }) };
+    petNome = a.petNome || "Pet avulso";
+    const { data: pet, error: erroPet } = await supabase
+      .from("pets")
+      .insert({ petshop_id: petshopId, tutor_id: tutor.id, nome: petNome, especie: "cachorro" })
+      .select("id")
+      .single();
+    if (erroPet || !pet) return { error: mensagemErroBanco(erroPet, { fallback: "Não foi possível criar o pet avulso." }) };
+    petId = pet.id;
+  }
+
+  const { data: servico } = await supabase
+    .from("servicos")
+    .select("id, duracao_min, preco_centavos, preco_pequeno_centavos, preco_medio_centavos, preco_grande_centavos")
+    .eq("id", d.servicoId)
+    .maybeSingle();
+  if (!servico) return { error: "Serviço não encontrado." };
+
+  const inicio = DateTime.fromISO(`${d.dia}T${d.hora.padStart(5, "0")}`, { zone: "America/Sao_Paulo" });
+  if (!inicio.isValid) return { error: "Horário inválido." };
+  const { error } = await supabase.from("agendamentos").insert({
+    petshop_id: petshopId,
+    pet_id: petId,
+    servico_id: servico.id,
+    inicio: inicio.toISO(),
+    fim: inicio.plus({ minutes: servico.duracao_min }).toISO(),
+    valor_centavos: precoParaPorte(servico, porte),
+    leva_traz: d.modo,
+    rota_id: d.rotaId,
+    observacoes: d.avulso ? "Adicionado pelo motorista (avulso)." : "Adicionado pelo motorista.",
+  });
+  if (error) return { error: mensagemErroBanco(error) };
+
+  revalidatePath("/motorista");
+  revalidatePath("/agenda");
+  revalidatePath("/hoje");
+  return { success: true, petNome };
 }

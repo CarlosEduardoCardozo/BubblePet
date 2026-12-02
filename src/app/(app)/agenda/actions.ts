@@ -837,9 +837,11 @@ const novoClienteFields = z.object({
   tutorId: z.string().trim(),
   tutorNome: z.string().trim(),
   tutorTelefone: z.string().trim(),
-  petNome: z.string().trim().min(1, "Nome do pet é obrigatório"),
+  petNome: z.string().trim(),
   especie: z.enum(["cachorro", "gato", "outro"]),
   porte: z.enum(["pequeno", "medio", "grande", ""]),
+  /** Sem cadastro: cliente e pet entram com nome genérico e sem WhatsApp. */
+  avulso: z.boolean().optional(),
 });
 
 export type PetCriado = { id: string; nome: string; tutorId: string; tutorNome: string; porte: string | null };
@@ -860,9 +862,25 @@ export async function criarClienteEPet(
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
 
+  if (!d.avulso && !d.petNome) return { error: "Nome do pet é obrigatório" };
+  const petNome = d.petNome || "Pet avulso";
   let tutorId = d.tutorId;
   let tutorNome = "";
-  if (tutorId) {
+  if (d.avulso && !tutorId) {
+    const { data: tutor, error } = await supabase
+      .from("tutores")
+      .insert({
+        petshop_id: petshopId,
+        nome: d.tutorNome.length >= 2 ? d.tutorNome : "Cliente avulso",
+        telefone: normalizePhoneBR(d.tutorTelefone) ?? "",
+        observacoes: "Cadastro avulso: complete os dados quando souber.",
+      })
+      .select("id, nome")
+      .single();
+    if (error || !tutor) return { error: mensagemErroBanco(error, { fallback: "Não foi possível criar o avulso." }) };
+    tutorId = tutor.id;
+    tutorNome = tutor.nome;
+  } else if (tutorId) {
     const { data: tutor } = await supabase.from("tutores").select("id, nome").eq("id", tutorId).maybeSingle();
     if (!tutor) return { error: "Cliente não encontrado." };
     tutorNome = tutor.nome;
@@ -896,7 +914,7 @@ export async function criarClienteEPet(
     .insert({
       petshop_id: petshopId,
       tutor_id: tutorId,
-      nome: d.petNome,
+      nome: petNome,
       especie: d.especie,
       porte: d.porte || null,
     })
@@ -1124,7 +1142,12 @@ export async function repetirAgendamento(
 }
 
 /** Rota de um atendimento (null = volta para a rota do cliente). */
-export async function atualizarRotaAgendamento(id: string, rotaId: string | null): Promise<ActionResult> {
+export async function atualizarRotaAgendamento(
+  id: string,
+  rotaId: string | null,
+  /** Também nas próximas datas da mesma série (as já passadas não mudam). */
+  opcoes: { serie?: boolean } = {}
+): Promise<ActionResult> {
   const bloqueio = await semPermissao("agenda");
   if (bloqueio) return bloqueio;
   if (!z.string().uuid().safeParse(id).success) return { error: "Atendimento inválido." };
@@ -1136,6 +1159,18 @@ export async function atualizarRotaAgendamento(id: string, rotaId: string | null
   }
   const { error } = await supabase.from("agendamentos").update({ rota_id: rotaId }).eq("id", id);
   if (error) return { error: mensagemErroBanco(error) };
+  if (opcoes.serie) {
+    const { data: ag } = await supabase.from("agendamentos").select("recorrencia_id, inicio").eq("id", id).maybeSingle();
+    if (ag?.recorrencia_id) {
+      const { error: erroSerie } = await supabase
+        .from("agendamentos")
+        .update({ rota_id: rotaId })
+        .eq("recorrencia_id", ag.recorrencia_id)
+        .gt("inicio", ag.inicio)
+        .not("status", "in", "(cancelado,concluido,faltou)");
+      if (erroSerie) return { error: mensagemErroBanco(erroSerie) };
+    }
+  }
   revalidatePath("/agenda");
   revalidatePath("/motorista");
   return { success: true };

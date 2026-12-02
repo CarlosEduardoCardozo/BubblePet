@@ -521,6 +521,7 @@ export function AgendamentoDetailSheet({
                   rotaId={dados.rotaId}
                   rotaCliente={rotaDoCliente({ bairro: dados.tutorBairro, cidade: dados.tutorCidade, rota_id: dados.tutorRotaId }, rotas, mapaBairros)}
                   diaSemana={DateTime.fromISO(dados.inicio).setZone(ZONE).weekday}
+                  emSerie={!!dados.recorrenciaId}
                 />
               )}
 

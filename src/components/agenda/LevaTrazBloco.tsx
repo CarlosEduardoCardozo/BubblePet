@@ -37,6 +37,7 @@ export function LevaTrazBloco({
   rotaId = null,
   rotaCliente = null,
   diaSemana,
+  emSerie = false,
 }: {
   agendamentoId: string;
   levaTraz: LevaTraz | null;
@@ -47,16 +48,18 @@ export function LevaTrazBloco({
   rotaId?: string | null;
   rotaCliente?: Rota | null;
   diaSemana?: number;
+  emSerie?: boolean;
 }) {
   const [salvandoRota, startRota] = useTransition();
+  const [naSerie, setNaSerie] = useState(true);
   const rotasDia = diaSemana ? rotasDoDia(rotas, diaSemana) : rotas;
   const opcoesRota = rotaId && !rotasDia.some((r) => r.id === rotaId) ? [...rotasDia, ...rotas.filter((r) => r.id === rotaId)] : rotasDia;
   function trocarRota(v: string) {
     startRota(async () => {
-      const r = await atualizarRotaAgendamento(agendamentoId, v === "auto" ? null : v);
+      const r = await atualizarRotaAgendamento(agendamentoId, v === "auto" ? null : v, { serie: emSerie && naSerie });
       if ("error" in r) toast.error(r.error);
       else {
-        toast.success("Rota do atendimento atualizada.");
+        toast.success(emSerie && naSerie ? "Rota atualizada neste e nos próximos atendimentos da série." : "Rota do atendimento atualizada.");
         onAtualizado();
       }
     });
@@ -137,6 +140,12 @@ export function LevaTrazBloco({
               ...opcoesRota.map((r) => ({ value: r.id, label: r.nome })),
             ]}
           />
+          {emSerie && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={naSerie} onChange={(e) => setNaSerie(e.target.checked)} className="size-3.5 accent-primary" />
+              Aplicar também às próximas datas da série
+            </label>
+          )}
         </div>
       )}
       {alterado && (

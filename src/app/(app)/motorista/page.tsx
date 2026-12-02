@@ -6,7 +6,7 @@ import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { lerEtapa } from "@/lib/painel-dia";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
-import { lerMapa, rotaDoAgendamento, type Rota } from "@/lib/rotas";
+import { lerMapa, rotaDoAgendamento, rotasDoDia, type Rota } from "@/lib/rotas";
 
 export const metadata = { title: "Leva e traz · BubblePet" };
 
@@ -49,7 +49,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
 
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
-  const [{ data: ags }, { data: petshop }, { data: rotas }, { data: mapa }] = await Promise.all([
+  const [{ data: ags }, { data: petshop }, { data: rotas }, { data: mapa }, { data: petsLista }, { data: servicosLista }] = await Promise.all([
     supabase
       .from("agendamentos")
       .select(
@@ -63,6 +63,8 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
     supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
+    supabase.from("pets").select("id, nome, tutores!inner(nome, ativo)").eq("ativo", true).order("nome").limit(5000),
+    supabase.from("servicos").select("id, nome").eq("ativo", true).order("nome"),
   ]);
   const listaRotas = (rotas ?? []) as Rota[];
   const mapaBairros = lerMapa(mapa);
@@ -122,6 +124,13 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       dataLonga={dia.setLocale("pt-BR").toFormat("cccc, d 'de' LLLL")}
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
       temRotas={listaRotas.length > 0}
+      rotas={rotasDoDia(listaRotas, dia.weekday)}
+      petsParaParada={(petsLista ?? []).map((p) => ({
+        id: p.id,
+        nome: p.nome,
+        tutor: (um(p.tutores as Um<{ nome: string }>)?.nome) ?? "",
+      }))}
+      servicos={servicosLista ?? []}
       podeConfigurarRotas={pode(acesso, "configuracoes")}
     />
   );
