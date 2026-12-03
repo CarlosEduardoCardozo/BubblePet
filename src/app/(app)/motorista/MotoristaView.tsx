@@ -58,8 +58,16 @@ import { agruparPorRota, type Rota } from "@/lib/rotas";
 import { formatCentavos } from "@/lib/currency";
 import type { Adicional } from "@/lib/adicionais";
 import { AdicionarParada, type PetParaParada } from "./AdicionarParada";
-import { VendaDialog, type ServicoVenda } from "./VendaDialog";
-import { desfazerPasso, passoBusca, passoEntrega, registrarMidiaMotorista, removerMidiaMotorista, type ResultadoPasso } from "./actions";
+import { VendaDialog, VendaEditor, itensDaVenda, linhasDaVenda, vendaIgual, type LinhaVenda, type ServicoVenda } from "./VendaDialog";
+import {
+  desfazerPasso,
+  passoBusca,
+  passoEntrega,
+  registrarMidiaMotorista,
+  removerMidiaMotorista,
+  salvarVendaMotorista,
+  type ResultadoPasso,
+} from "./actions";
 
 const ZONE = "America/Sao_Paulo";
 
@@ -445,6 +453,7 @@ export function MotoristaView({
         pedido={pedido}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        servicos={servicos}
         onClose={() => setPedido(null)}
         onFeito={() => {
           setPedido(null);
@@ -793,12 +802,14 @@ function PassoDialog({
   pedido,
   petshopId,
   whatsappConectado,
+  servicos,
   onClose,
   onFeito,
 }: {
   pedido: Pedido | null;
   petshopId: string;
   whatsappConectado: boolean;
+  servicos: ServicoVenda[];
   onClose: () => void;
   onFeito: () => void;
 }) {
@@ -811,6 +822,7 @@ function PassoDialog({
             pedido={pedido}
             petshopId={petshopId}
             whatsappConectado={whatsappConectado}
+            servicos={servicos}
             onFeito={onFeito}
           />
         )}
@@ -823,11 +835,13 @@ function PassoForm({
   pedido,
   petshopId,
   whatsappConectado,
+  servicos,
   onFeito,
 }: {
   pedido: Pedido;
   petshopId: string;
   whatsappConectado: boolean;
+  servicos: ServicoVenda[];
   onFeito: () => void;
 }) {
   const { lado, passo, parada: p } = pedido;
@@ -837,6 +851,10 @@ function PassoForm({
   const jaAvisado = !!aviso && !!p.transporte.avisosEnviados[aviso];
   const comFoto = chave === "busca:buscado" || chave === "entrega:entregue";
   const falhou = passo === "falhou";
+  // Venda na porta junto com a busca/entrega: tudo numa tela só.
+  const comVenda = comFoto && !p.vendaBloqueada;
+  const [linhasVenda, setLinhasVenda] = useState<LinhaVenda[]>(() => linhasDaVenda(p.adicionais));
+  const [vendaAberta, setVendaAberta] = useState(p.adicionais.length > 0);
 
   const [avisar, setAvisar] = useState(avisoLigadoNoPet && whatsappConectado && !jaAvisado);
   const [checklist, setChecklist] = useState<string[]>(p.transporte.buscaChecklist);
@@ -892,7 +910,19 @@ function PassoForm({
       toast.error("Conte o que aconteceu (ex.: ninguém em casa).");
       return;
     }
+    const venda = comVenda ? itensDaVenda(linhasVenda) : null;
+    if (venda && !venda.ok) {
+      toast.error(venda.erro);
+      return;
+    }
     startTransition(async () => {
+      if (venda?.ok && !vendaIgual(venda.itens, p.adicionais)) {
+        const v = await salvarVendaMotorista(p.id, venda.itens);
+        if ("error" in v) {
+          toast.error(v.error);
+          return;
+        }
+      }
       const r =
         lado === "busca"
           ? await passoBusca(p.id, passo as "saiu" | "buscado" | "falhou", { checklist, observacao, avisar })
@@ -1001,6 +1031,29 @@ function PassoForm({
             className="hidden"
             onChange={(e) => enviarFotos(e.target.files)}
           />
+        </div>
+      )}
+
+      {comVenda && (
+        <div className="flex flex-col gap-2">
+          {vendaAberta ? (
+            <>
+              <Label>
+                Vendeu algo a mais? <span className="font-normal text-muted-foreground">(entra no extrato)</span>
+              </Label>
+              <VendaEditor
+                linhas={linhasVenda}
+                onChange={setLinhasVenda}
+                servicos={servicos}
+                petPorte={p.pet.porte}
+                servicoPrincipal={p.servicoNome}
+              />
+            </>
+          ) : (
+            <Button type="button" variant="outline" className="justify-start" onClick={() => setVendaAberta(true)}>
+              <ShoppingBag size={16} className="text-primary" /> Vender algo a mais (tosa, hidratação...)
+            </Button>
+          )}
         </div>
       )}
 
