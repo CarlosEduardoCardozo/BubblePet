@@ -13,6 +13,7 @@ import { BALDE_REGISTROS } from "@/lib/chegada";
 import { DateTime } from "luxon";
 import { normalizePhoneBR } from "@/lib/phone";
 import { precoParaPorte } from "@/lib/servico-preco";
+import { lerAdicionais, type Adicional } from "@/lib/adicionais";
 import {
   CHECKLIST_VALORES,
   lerAvisosPet,
@@ -471,4 +472,50 @@ export async function adicionarParada(
   revalidatePath("/agenda");
   revalidatePath("/hoje");
   return { success: true, petNome };
+}
+
+/**
+ * Venda na porta: o motorista oferece um serviço a mais (tosa, hidratação...)
+ * e lança no atendimento do dia como adicional, com o preço combinado. Entra
+ * no extrato do cliente como qualquer adicional. A lista enviada substitui a
+ * do atendimento (a janela mostra o que já tinha).
+ */
+export async function salvarVendaMotorista(
+  agendamentoId: string,
+  adicionaisRaw: Adicional[]
+): Promise<{ error: string } | { success: true }> {
+  const bloqueio = await semPermissao("motorista", "agenda");
+  if (bloqueio) return bloqueio;
+  const lidos = lerAdicionais(adicionaisRaw);
+  if (!lidos.ok) return { error: lidos.erro };
+
+  const supabase = await createClient();
+  const { data: atual } = await supabase
+    .from("agendamentos")
+    .select("id, status, pago_em, fechamentos(status, enviado_em)")
+    .eq("id", agendamentoId)
+    .maybeSingle();
+  if (!atual) return { error: "Atendimento não encontrado." };
+  if (atual.status === "cancelado" || atual.status === "faltou") {
+    return { error: "Atendimento cancelado não recebe venda." };
+  }
+  if (atual.pago_em) {
+    return { error: "Esse atendimento já foi recebido no caixa. Peça para a recepção lançar a venda." };
+  }
+  const fechamento = (Array.isArray(atual.fechamentos) ? atual.fechamentos[0] : atual.fechamentos) as
+    | { status: string; enviado_em: string | null }
+    | null
+    | undefined;
+  if (fechamento && (fechamento.status === "pago" || fechamento.enviado_em)) {
+    return { error: "Esse atendimento já foi cobrado num extrato enviado. Peça para a recepção lançar a venda." };
+  }
+
+  const { error } = await supabase.from("agendamentos").update({ adicionais: lidos.adicionais }).eq("id", agendamentoId);
+  if (error) return { error: mensagemErroBanco(error) };
+
+  revalidatePath("/motorista");
+  revalidatePath("/agenda");
+  revalidatePath("/hoje");
+  revalidatePath("/financeiro");
+  return { success: true };
 }

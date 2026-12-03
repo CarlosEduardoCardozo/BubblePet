@@ -4,6 +4,7 @@ import { acessoAtual, pode } from "@/lib/acesso";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { lerEtapa } from "@/lib/painel-dia";
+import { lerAdicionais } from "@/lib/adicionais";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
 import { lerMapa, rotaDoAgendamento, rotasDoDia, type Rota } from "@/lib/rotas";
@@ -53,7 +54,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     supabase
       .from("agendamentos")
       .select(
-        `id, inicio, fim, status, etapa, leva_traz, rota_id, observacoes, servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes, rota_id)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
+        `id, inicio, fim, status, etapa, leva_traz, rota_id, observacoes, adicionais, pago_em, fechamentos(status, enviado_em), servicos(nome), pets(nome, especie, raca, porte, observacoes, avisos_leva_traz, tutores(nome, telefone, endereco, bairro, cidade, complemento, referencia, observacoes, rota_id)), agendamento_transporte(${COLUNAS_TRANSPORTE}), agendamento_midias(id, caminho, tipo, momento, criado_em)`
       )
       .not("leva_traz", "is", null)
       .gte("inicio", dia.toUTC().toISO()!)
@@ -64,7 +65,11 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
     supabase.from("pets").select("id, nome, tutores!inner(nome, ativo)").eq("ativo", true).order("nome").limit(5000),
-    supabase.from("servicos").select("id, nome").eq("ativo", true).order("nome"),
+    supabase
+      .from("servicos")
+      .select("id, nome, preco_centavos, preco_pequeno_centavos, preco_medio_centavos, preco_grande_centavos")
+      .eq("ativo", true)
+      .order("nome"),
   ]);
   const listaRotas = (rotas ?? []) as Rota[];
   const mapaBairros = lerMapa(mapa);
@@ -84,6 +89,16 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       levaTraz: lerLevaTraz(a.leva_traz)!,
       servicoNome: um(a.servicos as Um<{ nome: string }>)?.nome ?? "Atendimento",
       observacaoAgendamento: a.observacoes,
+      adicionais: (() => {
+        const r = lerAdicionais(a.adicionais);
+        return r.ok ? r.adicionais : [];
+      })(),
+      vendaBloqueada: (() => {
+        if (a.pago_em) return "Já recebido no caixa";
+        const f = um(a.fechamentos as Um<{ status: string; enviado_em: string | null }>);
+        if (f && (f.status === "pago" || f.enviado_em)) return "Já cobrado no extrato";
+        return null;
+      })(),
       pet: {
         nome: pet?.nome ?? "Pet",
         especie: pet?.especie ?? null,

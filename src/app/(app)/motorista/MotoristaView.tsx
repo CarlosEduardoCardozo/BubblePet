@@ -18,6 +18,7 @@ import {
   PawPrint,
   Phone,
   Search,
+  ShoppingBag,
   Truck,
   Undo2,
   X,
@@ -54,8 +55,19 @@ import {
   type Transporte,
 } from "@/lib/leva-traz";
 import { agruparPorRota, type Rota } from "@/lib/rotas";
-import { AdicionarParada, type PetParaParada, type ServicoParaParada } from "./AdicionarParada";
-import { desfazerPasso, passoBusca, passoEntrega, registrarMidiaMotorista, removerMidiaMotorista, type ResultadoPasso } from "./actions";
+import { formatCentavos } from "@/lib/currency";
+import type { Adicional } from "@/lib/adicionais";
+import { AdicionarParada, type PetParaParada } from "./AdicionarParada";
+import { VendaDialog, VendaEditor, itensDaVenda, linhasDaVenda, vendaIgual, type LinhaVenda, type ServicoVenda } from "./VendaDialog";
+import {
+  desfazerPasso,
+  passoBusca,
+  passoEntrega,
+  registrarMidiaMotorista,
+  removerMidiaMotorista,
+  salvarVendaMotorista,
+  type ResultadoPasso,
+} from "./actions";
 
 const ZONE = "America/Sao_Paulo";
 
@@ -69,6 +81,10 @@ export type ParadaMotorista = {
   levaTraz: LevaTraz;
   servicoNome: string;
   observacaoAgendamento: string | null;
+  /** Vendido a mais no atendimento (inclusive pelo motorista). */
+  adicionais: Adicional[];
+  /** Motivo de não poder mais vender por aqui (já cobrado/recebido). */
+  vendaBloqueada: string | null;
   pet: {
     nome: string;
     especie: string | null;
@@ -139,12 +155,14 @@ export function MotoristaView({
   podeConfigurarRotas?: boolean;
   rotas?: Rota[];
   petsParaParada?: PetParaParada[];
-  servicos?: ServicoParaParada[];
+  servicos?: ServicoVenda[];
 }) {
   const router = useRouter();
   const [lado, setLado] = useState<Lado>("busca");
   const [busca, setBusca] = useState("");
   const [pedido, setPedido] = useState<Pedido | null>(null);
+  const [rotaAberta, setRotaAberta] = useState<string | null>(null);
+  const [vendendo, setVendendo] = useState<ParadaMotorista | null>(null);
 
   // A recepção muda as etapas (banho, pronto...): a lista se atualiza sozinha.
   useEffect(() => {
@@ -170,11 +188,24 @@ export function MotoristaView({
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .includes(termo);
-  const lista = (lado === "busca" ? buscas : entregas).filter(bateBusca);
   const concluido = (p: ParadaMotorista) =>
     lado === "busca"
       ? ["no_petshop", "falhou"].includes(estadoBusca(p.transporte, p.etapa))
       : ["entregue", "falhou"].includes(estadoEntrega(p.transporte));
+  const doLado = lado === "busca" ? buscas : entregas;
+
+  // Com rotas: primeiro os cartões de rota (quantos faltam em cada); tocar
+  // abre a lista daquela rota. Buscando, mostra tudo que bate, por rota.
+  const slots = temRotas
+    ? agruparPorRota(doLado, (p) => p.rota).map(({ rota, itens }) => ({
+        rota,
+        total: itens.length,
+        faltam: itens.filter((p) => !concluido(p)).length,
+      }))
+    : [];
+  const rotaAtual = !termo && rotaAberta ? (slots.find((x) => x.rota.id === rotaAberta)?.rota ?? paradas.find((p) => p.rota.id === rotaAberta)?.rota ?? null) : null;
+  const mostrarSlots = temRotas && !termo && !rotaAberta;
+  const lista = doLado.filter(bateBusca).filter((p) => !rotaAtual || p.rota.id === rotaAtual.id);
   const abertos = lista.filter((p) => !concluido(p));
   const feitos = lista.filter(concluido);
 
@@ -259,17 +290,86 @@ export function MotoristaView({
         )}
       </div>
 
+      {mostrarSlots ? (
+        slots.length === 0 ? (
+          <EmptyState
+            icon={Truck}
+            title={lado === "busca" ? "Nenhum pet para buscar" : "Nenhum pet para entregar"}
+            description="Aparecem aqui os agendamentos do dia marcados com leva e traz na agenda."
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {slots.map(({ rota, total, faltam }) => (
+              <button
+                key={rota.id}
+                type="button"
+                onClick={() => setRotaAberta(rota.id)}
+                className={cn(
+                  "glass relative flex flex-col gap-2 overflow-hidden rounded-card p-4 text-left transition-transform active:scale-[0.98]",
+                  faltam === 0 && "opacity-70"
+                )}
+              >
+                <span className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: rota.cor }} />
+                <span className="flex items-center gap-2 text-sm font-bold leading-tight">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: rota.cor }} />
+                  <span className="line-clamp-2">{rota.nome}</span>
+                </span>
+                {faltam > 0 ? (
+                  <span className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-extrabold tracking-tight">{faltam}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {lado === "busca" ? `falta${faltam === 1 ? "" : "m"} buscar` : `falta${faltam === 1 ? "" : "m"} entregar`}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 py-1.5 text-sm font-semibold text-primary">
+                    <Check size={16} /> Tudo {lado === "busca" ? "buscado" : "entregue"}
+                  </span>
+                )}
+                <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full"
+                    style={{ width: `${total ? ((total - faltam) / total) * 100 : 0}%`, backgroundColor: rota.cor }}
+                  />
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {total - faltam} de {total} feito{total === 1 ? "" : "s"}
+                </span>
+              </button>
+            ))}
+          </div>
+        )
+      ) : (
+      <>
+      {rotaAtual && (
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setRotaAberta(null)}>
+            <ChevronLeft size={16} /> Rotas
+          </Button>
+          <span className="flex min-w-0 items-center gap-2 text-sm font-bold">
+            <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: rotaAtual.cor }} />
+            <span className="truncate">{rotaAtual.nome}</span>
+          </span>
+          <span className="ml-auto shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+            faltam {lista.filter((p) => !concluido(p)).length}/{lista.length}
+          </span>
+        </div>
+      )}
       {lista.length === 0 && busca ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Nenhum pet com essa busca.</p>
       ) : lista.length === 0 ? (
         <EmptyState
           icon={Truck}
           title={lado === "busca" ? "Nenhum pet para buscar" : "Nenhum pet para entregar"}
-          description="Aparecem aqui os agendamentos do dia marcados com leva e traz na agenda."
+          description={
+            rotaAtual
+              ? `Nenhum pet desta rota para ${lado === "busca" ? "buscar" : "entregar"} hoje.`
+              : "Aparecem aqui os agendamentos do dia marcados com leva e traz na agenda."
+          }
         />
       ) : (
         <>
-          {temRotas
+          {temRotas && !rotaAtual
             ? agruparPorRota(abertos, (p) => p.rota).map(({ rota, itens }) => (
                 <section key={rota.id} className="flex flex-col gap-3">
                   <h2 className="flex items-center gap-2 px-1 text-sm font-bold">
@@ -284,6 +384,7 @@ export function MotoristaView({
                       parada={p}
                       lado={lado}
                       onPedir={setPedido}
+                      onVender={setVendendo}
                       onAtualizado={() => router.refresh()}
                     />
                   ))}
@@ -296,12 +397,19 @@ export function MotoristaView({
                   parada={p}
                   lado={lado}
                   onPedir={setPedido}
+                  onVender={setVendendo}
                   onAtualizado={() => router.refresh()}
                 />
               ))}
           {abertos.length === 0 && (
             <p className="glass rounded-card px-4 py-3 text-center text-sm font-medium">
-              {lado === "busca" ? "Todas as buscas do dia feitas. 🐾" : "Todas as entregas do dia feitas. 🐾"}
+              {rotaAtual
+                ? lado === "busca"
+                  ? "Todas as buscas desta rota feitas. 🐾"
+                  : "Todas as entregas desta rota feitas. 🐾"
+                : lado === "busca"
+                  ? "Todas as buscas do dia feitas. 🐾"
+                  : "Todas as entregas do dia feitas. 🐾"}
             </p>
           )}
           {feitos.length > 0 && (
@@ -313,6 +421,7 @@ export function MotoristaView({
                   parada={p}
                   lado={lado}
                   onPedir={setPedido}
+                  onVender={setVendendo}
                   onAtualizado={() => router.refresh()}
                   compacto
                 />
@@ -321,11 +430,30 @@ export function MotoristaView({
           )}
         </>
       )}
+      </>
+      )}
+
+      {vendendo && (
+        <VendaDialog
+          key={vendendo.id}
+          aberto
+          onOpenChange={(a) => !a && setVendendo(null)}
+          agendamentoId={vendendo.id}
+          petNome={vendendo.pet.nome}
+          petPorte={vendendo.pet.porte}
+          tutorNome={vendendo.tutor.nome}
+          adicionais={vendendo.adicionais}
+          servicos={servicos}
+          servicoPrincipal={vendendo.servicoNome}
+          onSalvo={() => router.refresh()}
+        />
+      )}
 
       <PassoDialog
         pedido={pedido}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        servicos={servicos}
         onClose={() => setPedido(null)}
         onFeito={() => {
           setPedido(null);
@@ -341,6 +469,7 @@ function ParadaCard({
   parada: p,
   lado,
   onPedir,
+  onVender,
   onAtualizado,
   compacto = false,
 }: {
@@ -348,6 +477,7 @@ function ParadaCard({
   parada: ParadaMotorista;
   lado: Lado;
   onPedir: (pedido: Pedido) => void;
+  onVender: (parada: ParadaMotorista) => void;
   onAtualizado: () => void;
   compacto?: boolean;
 }) {
@@ -522,6 +652,16 @@ function ParadaCard({
 
       {midias.length > 0 && <Miniaturas midias={midias} onAtualizado={onAtualizado} podeApagar={!compacto} />}
 
+      {p.adicionais.length > 0 && (
+        <p className="flex items-start gap-1.5 rounded-xl bg-primary/5 px-3 py-2 text-sm">
+          <ShoppingBag size={15} className="mt-0.5 shrink-0 text-primary" />
+          <span>
+            <span className="font-medium">Vendido: </span>
+            {p.adicionais.map((a) => `${a.descricao} ${formatCentavos(a.valorCentavos)}`).join(" · ")}
+          </span>
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {lado === "busca" && estado === "pendente" && (
           <>
@@ -562,6 +702,11 @@ function ParadaCard({
         {(estado === "pendente" || estado === "a_caminho" || estado === "saiu") && (
           <Button variant="ghost" size="sm" onClick={() => onPedir({ lado, passo: "falhou", parada: p } as Pedido)}>
             <X size={14} /> Não consegui
+          </Button>
+        )}
+        {!p.vendaBloqueada && (
+          <Button variant="ghost" size="sm" onClick={() => onVender(p)} className="text-primary">
+            <ShoppingBag size={14} /> {p.adicionais.length > 0 ? "Editar venda" : "Vender"}
           </Button>
         )}
         {estado !== "pendente" && (
@@ -657,12 +802,14 @@ function PassoDialog({
   pedido,
   petshopId,
   whatsappConectado,
+  servicos,
   onClose,
   onFeito,
 }: {
   pedido: Pedido | null;
   petshopId: string;
   whatsappConectado: boolean;
+  servicos: ServicoVenda[];
   onClose: () => void;
   onFeito: () => void;
 }) {
@@ -675,6 +822,7 @@ function PassoDialog({
             pedido={pedido}
             petshopId={petshopId}
             whatsappConectado={whatsappConectado}
+            servicos={servicos}
             onFeito={onFeito}
           />
         )}
@@ -687,11 +835,13 @@ function PassoForm({
   pedido,
   petshopId,
   whatsappConectado,
+  servicos,
   onFeito,
 }: {
   pedido: Pedido;
   petshopId: string;
   whatsappConectado: boolean;
+  servicos: ServicoVenda[];
   onFeito: () => void;
 }) {
   const { lado, passo, parada: p } = pedido;
@@ -701,6 +851,10 @@ function PassoForm({
   const jaAvisado = !!aviso && !!p.transporte.avisosEnviados[aviso];
   const comFoto = chave === "busca:buscado" || chave === "entrega:entregue";
   const falhou = passo === "falhou";
+  // Venda na porta junto com a busca/entrega: tudo numa tela só.
+  const comVenda = comFoto && !p.vendaBloqueada;
+  const [linhasVenda, setLinhasVenda] = useState<LinhaVenda[]>(() => linhasDaVenda(p.adicionais));
+  const [vendaAberta, setVendaAberta] = useState(p.adicionais.length > 0);
 
   const [avisar, setAvisar] = useState(avisoLigadoNoPet && whatsappConectado && !jaAvisado);
   const [checklist, setChecklist] = useState<string[]>(p.transporte.buscaChecklist);
@@ -756,7 +910,19 @@ function PassoForm({
       toast.error("Conte o que aconteceu (ex.: ninguém em casa).");
       return;
     }
+    const venda = comVenda ? itensDaVenda(linhasVenda) : null;
+    if (venda && !venda.ok) {
+      toast.error(venda.erro);
+      return;
+    }
     startTransition(async () => {
+      if (venda?.ok && !vendaIgual(venda.itens, p.adicionais)) {
+        const v = await salvarVendaMotorista(p.id, venda.itens);
+        if ("error" in v) {
+          toast.error(v.error);
+          return;
+        }
+      }
       const r =
         lado === "busca"
           ? await passoBusca(p.id, passo as "saiu" | "buscado" | "falhou", { checklist, observacao, avisar })
@@ -865,6 +1031,29 @@ function PassoForm({
             className="hidden"
             onChange={(e) => enviarFotos(e.target.files)}
           />
+        </div>
+      )}
+
+      {comVenda && (
+        <div className="flex flex-col gap-2">
+          {vendaAberta ? (
+            <>
+              <Label>
+                Vendeu algo a mais? <span className="font-normal text-muted-foreground">(entra no extrato)</span>
+              </Label>
+              <VendaEditor
+                linhas={linhasVenda}
+                onChange={setLinhasVenda}
+                servicos={servicos}
+                petPorte={p.pet.porte}
+                servicoPrincipal={p.servicoNome}
+              />
+            </>
+          ) : (
+            <Button type="button" variant="outline" className="justify-start" onClick={() => setVendaAberta(true)}>
+              <ShoppingBag size={16} className="text-primary" /> Vender algo a mais (tosa, hidratação...)
+            </Button>
+          )}
         </div>
       )}
 

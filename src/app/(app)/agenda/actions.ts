@@ -27,7 +27,7 @@ import {
   type ServicoExtraPedido,
 } from "@/lib/servicos-extras";
 import { somaAdicionais } from "@/lib/adicionais";
-import { lancarEntrada } from "@/lib/lancamentos-entrada";
+import { lancarEntrada, liberarRascunhoDoCliente, soltarSaldoDoExtrato } from "@/lib/lancamentos-entrada";
 import { hojeISO } from "@/lib/lancamentos";
 import { lerLevaTraz } from "@/lib/leva-traz";
 
@@ -631,6 +631,8 @@ export async function reabrirExtratoDoAgendamento(id: string): Promise<ActionRes
     .eq("id", fechamentoId)
     .maybeSingle();
   if (fechamento?.status === "pago") {
+    const saldo = await soltarSaldoDoExtrato(supabase, fechamentoId);
+    if ("error" in saldo) return saldo;
     const { error: erroCaixa } = await supabase
       .from("lancamentos")
       .delete()
@@ -638,9 +640,11 @@ export async function reabrirExtratoDoAgendamento(id: string): Promise<ActionRes
       .eq("origem", "extrato");
     if (erroCaixa) return { error: mensagemErroBanco(erroCaixa) };
   }
+  const livre = await liberarRascunhoDoCliente(supabase, fechamentoId);
+  if ("error" in livre) return livre;
   const { error } = await supabase
     .from("fechamentos")
-    .update({ status: "aberto", pago_em: null, enviado_em: null })
+    .update({ status: "aberto", pago_em: null, enviado_em: null, valor_pago_centavos: null })
     .eq("id", fechamentoId);
   if (error) return { error: mensagemErroBanco(error) };
 

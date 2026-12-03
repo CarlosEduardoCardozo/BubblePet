@@ -55,7 +55,7 @@ export async function dadosRelatorio(
       carregarConfigFidelidade(supabase, petshopId),
       supabase
         .from("fechamentos")
-        .select("tutor_id, total_centavos, status")
+        .select("tutor_id, total_centavos, valor_pago_centavos, status")
         .eq("petshop_id", petshopId)
         .eq("competencia", competencia),
       supabase
@@ -83,7 +83,7 @@ export async function dadosRelatorio(
   let recebido = 0;
   let emAberto = 0;
   for (const f of fechamentos ?? []) {
-    if (f.status === "pago") recebido += f.total_centavos;
+    if (f.status === "pago") recebido += f.valor_pago_centavos ?? f.total_centavos;
     else emAberto += f.total_centavos;
   }
 

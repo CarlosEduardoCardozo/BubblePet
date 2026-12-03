@@ -228,6 +228,9 @@ export function detalhesFechamento(resumo: ResumoFechamento): string {
     for (const o of pet.outros) linhas.push(`${o.descricao}: ${formatCentavos(o.valorCentavos)}`);
     blocos.push(linhas.join("\n"));
   }
+  if (resumo.saldosAnteriores.length > 0) {
+    blocos.push(resumo.saldosAnteriores.map((x) => `↩️ ${x.descricao} (ficou em aberto): ${formatCentavos(x.valorCentavos)}`).join("\n"));
+  }
   return blocos.join("\n\n");
 }
 
@@ -258,6 +261,8 @@ export function resumoFechamentoTexto(resumo: ResumoFechamento): string {
   if (resumo.totalAdicionaisCentavos > 0) {
     linhas.push(`Adicionais: ${formatCentavos(resumo.totalAdicionaisCentavos)}`);
   }
+  const saldo = resumo.saldosAnteriores.reduce((t, x) => t + x.valorCentavos, 0);
+  if (saldo > 0) linhas.push(`Saldo anterior: ${formatCentavos(saldo)}`);
   return linhas.join("\n");
 }
 
