@@ -114,14 +114,79 @@ export async function apagarEntradaDoExtrato(
   return { success: true };
 }
 
+/**
+ * Antes de reabrir um extrato pago com valor menor: se o saldo dele já foi
+ * cobrado num extrato enviado ou pago, não dá pra desfazer daqui (o cliente já
+ * recebeu a cobrança). Se está só num rascunho, solta — o rascunho recalcula.
+ */
+export async function soltarSaldoDoExtrato(
+  supabase: SupabaseClient,
+  fechamentoId: string
+): Promise<{ error: string } | { success: true }> {
+  const { data: atual } = await supabase
+    .from("fechamentos")
+    .select("saldo_levado_para")
+    .eq("id", fechamentoId)
+    .maybeSingle();
+  if (!atual?.saldo_levado_para) return { success: true };
+  const { data: destino } = await supabase
+    .from("fechamentos")
+    .select("status, enviado_em")
+    .eq("id", atual.saldo_levado_para)
+    .maybeSingle();
+  if (destino && (destino.status === "pago" || destino.enviado_em)) {
+    return {
+      error:
+        "O que faltou pagar desse extrato já foi cobrado no extrato seguinte do cliente. Reabra aquele primeiro.",
+    };
+  }
+  const { error } = await supabase.from("fechamentos").update({ saldo_levado_para: null }).eq("id", fechamentoId);
+  if (error) return { error: mensagemErroBanco(error) };
+  return { success: true };
+}
+
+/**
+ * Cada cliente só tem um rascunho (extrato não enviado). Quando um extrato
+ * reaberto vai virar rascunho e o cliente já tem outro, o outro é desfeito:
+ * os banhos e o saldo dele voltam a ficar pendentes e entram no reaberto no
+ * próximo "Gerar/Atualizar fechamento".
+ */
+export async function liberarRascunhoDoCliente(
+  supabase: SupabaseClient,
+  fechamentoId: string
+): Promise<{ error: string } | { success: true }> {
+  const { data: alvo } = await supabase
+    .from("fechamentos")
+    .select("tutor_id")
+    .eq("id", fechamentoId)
+    .maybeSingle();
+  if (!alvo) return { success: true };
+  const { error } = await supabase
+    .from("fechamentos")
+    .delete()
+    .eq("tutor_id", alvo.tutor_id)
+    .eq("status", "aberto")
+    .is("enviado_em", null)
+    .neq("id", fechamentoId);
+  if (error) return { error: mensagemErroBanco(error) };
+  return { success: true };
+}
+
 /** Extrato volta a "em aberto" e a entrada dele sai do caixa. */
 export async function reabrirExtrato(
   supabase: SupabaseClient,
   fechamentoId: string
 ): Promise<{ error: string } | { success: true }> {
+  const saldo = await soltarSaldoDoExtrato(supabase, fechamentoId);
+  if ("error" in saldo) return saldo;
+  const { data: atual } = await supabase.from("fechamentos").select("enviado_em").eq("id", fechamentoId).maybeSingle();
+  if (atual && !atual.enviado_em) {
+    const livre = await liberarRascunhoDoCliente(supabase, fechamentoId);
+    if ("error" in livre) return livre;
+  }
   const { error } = await supabase
     .from("fechamentos")
-    .update({ status: "aberto", pago_em: null })
+    .update({ status: "aberto", pago_em: null, valor_pago_centavos: null })
     .eq("id", fechamentoId);
   if (error) return { error: mensagemErroBanco(error) };
   return apagarEntradaDoExtrato(supabase, fechamentoId);

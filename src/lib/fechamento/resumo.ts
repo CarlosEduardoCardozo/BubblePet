@@ -61,6 +61,8 @@ export type ResumoFechamento = {
   banhosAvulsos: number;
   totalCentavos: number;
   totalAdicionaisCentavos: number;
+  /** O que faltou pagar de extratos anteriores (cobrado de novo neste). */
+  saldosAnteriores: { descricao: string; valorCentavos: number }[];
   /** Primeira e última data de banho ("26/08" … "15/09"), se houver. */
   periodo: { inicio: string; fim: string; inicioISO: string; fimISO: string } | null;
 };
@@ -195,6 +197,9 @@ export function resumirFechamento(itens: ItemFechamento[]): ResumoFechamento {
     banhosAvulsos: realizados.length - banhosPlano,
     totalCentavos: itens.reduce((s, i) => s + i.valorCentavos, 0),
     totalAdicionaisCentavos: totalAdicionais,
+    saldosAnteriores: itens
+      .filter((i) => i.tipo === "saldo")
+      .map((i) => ({ descricao: i.descricao, valorCentavos: i.valorCentavos })),
     periodo:
       primeiro && ultimo
         ? {

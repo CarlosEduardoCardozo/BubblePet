@@ -14,6 +14,7 @@ import { enviarMensagemWhatsapp } from "@/lib/whatsapp";
 import { templateFechamento, templateRelatorio } from "@/lib/whatsapp-templates";
 import { DateTime } from "luxon";
 import { hojeISO } from "@/lib/lancamentos";
+import { formatCentavos } from "@/lib/currency";
 import { apagarEntradaDoExtrato, lancarEntrada, reabrirExtrato } from "@/lib/lancamentos-entrada";
 
 type ActionResult = { error: string } | { success: true };
@@ -109,6 +110,16 @@ export async function gerarFechamentos(
         .not("id", "in", `(${p.agendamentoIds.join(",")})`);
     } else {
       await supabase.from("agendamentos").update({ fechamento_id: null }).eq("fechamento_id", fechamentoId);
+    }
+
+    // Mesmo esquema pro saldo de extratos pagos a menos.
+    await supabase
+      .from("fechamentos")
+      .update({ saldo_levado_para: null })
+      .eq("saldo_levado_para", fechamentoId)
+      .not("id", "in", `(${(p.saldoIds.length ? p.saldoIds : ["00000000-0000-0000-0000-000000000000"]).join(",")})`);
+    if (p.saldoIds.length > 0) {
+      await supabase.from("fechamentos").update({ saldo_levado_para: fechamentoId }).in("id", p.saldoIds);
     }
   }
 
@@ -270,6 +281,14 @@ export type PagamentoExtrato = {
   parcelas: number;
   /** Dia em que o cliente pagou (yyyy-MM-dd). */
   data: string;
+  /**
+   * Quanto o cliente pagou de fato (centavos). Menos que o total: o que falta
+   * vai pro próximo extrato. Mais: entrou coisa a mais (vai na observação).
+   * Sem valor = pagou o total.
+   */
+  valorCentavos?: number;
+  /** O que foi pago a mais / combinado (vai na descrição do caixa). */
+  observacao?: string;
 };
 
 const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -301,6 +320,13 @@ export async function marcarPago(
   if (pagamento.data > hojeISO()) return { error: "A data do pagamento não pode ser no futuro." };
   const parcelas = Math.trunc(pagamento.parcelas);
   if (!(parcelas >= 1 && parcelas <= 12)) return { error: "Parcelas inválidas." };
+  if (pagamento.valorCentavos != null) {
+    if (!Number.isInteger(pagamento.valorCentavos) || pagamento.valorCentavos <= 0) {
+      return { error: "Informe quanto o cliente pagou." };
+    }
+    if (pagamento.valorCentavos > 1_000_000_00) return { error: "Valor inválido." };
+  }
+  const observacao = (pagamento.observacao ?? "").trim().slice(0, 120);
 
   const petshopId = await getCurrentPetshopId(supabase);
   const { data: fechamento, error: erroFech } = await supabase
@@ -325,13 +351,21 @@ export async function marcarPago(
   const limpeza = await apagarEntradaDoExtrato(supabase, id);
   if ("error" in limpeza) return limpeza;
 
+  const valorPago = pagamento.valorCentavos ?? fechamento.total_centavos;
+  const diferenca = valorPago - fechamento.total_centavos;
+  const nota =
+    diferenca < 0
+      ? `parcial, faltou ${formatCentavos(-diferenca)}`
+      : diferenca > 0
+        ? `+${formatCentavos(diferenca)}${observacao ? ` (${observacao})` : ""}`
+        : observacao;
   const entrada = await lancarEntrada(supabase, {
     petshopId,
-    valorCentavos: fechamento.total_centavos,
+    valorCentavos: valorPago,
     metodoId: pagamento.metodoId,
     parcelas,
     data: pagamento.data,
-    descricao: `Extrato · ${tutor?.nome ?? "Cliente"}`,
+    descricao: `Extrato · ${tutor?.nome ?? "Cliente"}${nota ? ` · ${nota}` : ""}`,
     categoriaId: categoria?.id ?? null,
     caixaId: null,
     origem: "extrato",
@@ -345,6 +379,8 @@ export async function marcarPago(
     .from("fechamentos")
     .update({
       status: "pago",
+      valor_pago_centavos: valorPago === fechamento.total_centavos ? null : valorPago,
+      saldo_levado_para: null,
       // Pago hoje: guarda a hora; outro dia: o meio-dia daquela data.
       pago_em: (pagoEm.hasSame(agora, "day") ? agora : pagoEm.set({ hour: 12 })).toUTC().toISO(),
     })

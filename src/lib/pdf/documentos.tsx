@@ -132,7 +132,7 @@ function FechamentoTutorPdf({ dados }: { dados: FechamentoPdfInput }) {
       ? `${resumo.periodo.inicio}/${ano}`
       : `${resumo.periodo.inicio} a ${resumo.periodo.fim}/${ano}`
     : mesExtenso(dados.competencia);
-  const rotuloTotal = resumoFechamentoTexto(resumo).split("\n")[0] || "Total";
+  const rotuloTotal = (resumo.totalBanhos > 0 && resumoFechamentoTexto(resumo).split("\n")[0]) || "Total";
 
   return (
     <Document title={`Fechamento ${subtitulo} — ${dados.tutor.nome}`}>
@@ -230,7 +230,22 @@ function FechamentoTutorPdf({ dados }: { dados: FechamentoPdfInput }) {
           </View>
         ))}
 
-        {resumo.pets.length === 0 && (
+        {resumo.saldosAnteriores.length > 0 && (
+          <View style={{ marginBottom: 12 }} wrap={false}>
+            <Text style={s.pet}>Saldo anterior</Text>
+            <View style={s.tabela}>
+              {resumo.saldosAnteriores.map((x, idx) => (
+                <View key={`saldo-${idx}`} style={s.linha}>
+                  <Text style={s.cData}>—</Text>
+                  <Text style={s.cDesc}>{x.descricao} (ficou em aberto)</Text>
+                  <Text style={s.cValor}>{formatCentavos(x.valorCentavos)}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {resumo.pets.length === 0 && resumo.saldosAnteriores.length === 0 && (
           <Text style={{ color: MUTED, marginBottom: 12 }}>Sem movimentação neste período.</Text>
         )}
 
