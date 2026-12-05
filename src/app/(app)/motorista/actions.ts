@@ -199,6 +199,8 @@ export async function passoBusca(
     mudanca = {
       busca_saiu_em: t.buscaSaiuEm ?? agora,
       buscado_em: agora,
+      // Pegou o pet: a busca termina aqui, sem precisar dar "Cheguei no petshop".
+      no_petshop_em: agora,
       busca_falhou_em: null,
       busca_motorista_id: ctx.usuario.id,
       busca_checklist: Array.from(new Set((dados.checklist ?? []).filter((c) => CHECKLIST_VALORES.includes(c)))),
@@ -216,8 +218,8 @@ export async function passoBusca(
   const erro = await gravarTransporte(ctx, mudanca);
   if (erro) return { error: erro };
 
-  // Chegou no petshop: entra no painel do dia como "Chegou".
-  if (passo === "no_petshop" && !ctx.ag.etapa) {
+  // Pegou / chegou no petshop: entra no painel do dia como "Chegou".
+  if ((passo === "no_petshop" || passo === "buscado") && !ctx.ag.etapa) {
     await ctx.supabase
       .from("agendamentos")
       .update({ etapa: "chegou", etapa_em: agora, ...(ctx.ag.status === "agendado" ? { status: "confirmado" } : {}) })
@@ -305,7 +307,9 @@ export async function desfazerPasso(agendamentoId: string, lado: "busca" | "entr
   const t = ctx.transporte;
   let mudanca: Record<string, unknown> | null = null;
   if (lado === "busca") {
-    if (t.noPetshopEm) mudanca = { no_petshop_em: null };
+    // "Já peguei" grava as duas horas juntas: desfazer volta as duas.
+    if (t.noPetshopEm && t.buscadoEm === t.noPetshopEm) mudanca = { no_petshop_em: null, buscado_em: null };
+    else if (t.noPetshopEm) mudanca = { no_petshop_em: null };
     else if (t.buscaFalhouEm) mudanca = { busca_falhou_em: null };
     else if (t.buscadoEm) mudanca = { buscado_em: null };
     else if (t.buscaSaiuEm) mudanca = { busca_saiu_em: null };
