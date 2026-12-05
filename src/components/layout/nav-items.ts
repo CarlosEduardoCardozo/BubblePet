@@ -16,6 +16,7 @@ import {
   BarChart3,
   GraduationCap,
   QrCode,
+  Truck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Modulo } from "@/lib/permissoes";
@@ -43,6 +44,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
       { href: "/dashboard", label: "Início", icon: LayoutDashboard },
       { href: "/hoje", label: "Hoje", icon: ClipboardList },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },
+      { href: "/motorista", label: "Leva e traz", icon: Truck },
     ],
   },
   {

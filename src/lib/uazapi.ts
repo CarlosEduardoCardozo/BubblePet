@@ -214,3 +214,20 @@ export async function enviarDocumento(
     },
   });
 }
+
+/** Foto com legenda (POST /send/media, type "image"). `url` precisa ser pública ou assinada. */
+export async function enviarImagem(
+  token: string,
+  numeroE164: string,
+  imagem: { url: string; legenda?: string }
+): Promise<void> {
+  await request("/send/media", {
+    token,
+    body: {
+      number: paraNumeroUazapi(numeroE164),
+      type: "image",
+      file: imagem.url,
+      text: imagem.legenda,
+    },
+  });
+}

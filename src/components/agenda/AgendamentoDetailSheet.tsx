@@ -58,6 +58,9 @@ import {
 import { LembreteButton } from "./LembreteButton";
 import { FidelidadeBloco } from "./FidelidadeBloco";
 import { ChegadaBloco } from "./ChegadaBloco";
+import { LevaTrazBloco } from "./LevaTrazBloco";
+import { rotaDoCliente, type MapaBairros, type Rota } from "@/lib/rotas";
+import { RecorrenciaBloco } from "./RecorrenciaBloco";
 import { AvisosBloco } from "./AvisosBloco";
 import type { AvisosConfig } from "@/lib/avisos";
 import {
@@ -105,6 +108,8 @@ export function AgendamentoDetailSheet({
   petshopId,
   whatsappConectado,
   asaasConectado = false,
+  rotas = [],
+  mapaBairros = {},
   onAtualizado,
   onChanged,
 }: {
@@ -119,6 +124,8 @@ export function AgendamentoDetailSheet({
   petshopId: string;
   whatsappConectado: boolean;
   asaasConectado?: boolean;
+  rotas?: Rota[];
+  mapaBairros?: MapaBairros;
   /** Recarrega a agenda sem fechar a folha. */
   onAtualizado?: () => void;
   onChanged: () => void;
@@ -507,6 +514,31 @@ export function AgendamentoDetailSheet({
                   inicioISO={dados.inicio}
                   lembretes={dados.lembretes}
                   opcoes={avisos.lembretes.map((l) => l.horas)}
+                  onAtualizado={() => onAtualizado?.()}
+                />
+              )}
+
+              {dados.status !== "cancelado" && dados.status !== "faltou" && (
+                <LevaTrazBloco
+                  key={`leva-traz-${dados.id}-${dados.levaTraz ?? "nao"}-${dados.transporte.enderecoOutro ?? ""}`}
+                  agendamentoId={dados.id}
+                  levaTraz={dados.levaTraz}
+                  transporte={dados.transporte}
+                  totalFotos={dados.midiasMotorista.length}
+                  onAtualizado={() => onAtualizado?.()}
+                  rotas={rotas}
+                  rotaId={dados.rotaId}
+                  rotaCliente={rotaDoCliente({ bairro: dados.tutorBairro, cidade: dados.tutorCidade, rota_id: dados.tutorRotaId }, rotas, mapaBairros)}
+                  diaSemana={DateTime.fromISO(dados.inicio).setZone(ZONE).weekday}
+                  emSerie={!!dados.recorrenciaId}
+                />
+              )}
+
+              {dados.status !== "cancelado" && dados.status !== "faltou" && (
+                <RecorrenciaBloco
+                  key={`recorrencia-${dados.id}`}
+                  agendamentoId={dados.id}
+                  inicioISO={dados.inicio}
                   onAtualizado={() => onAtualizado?.()}
                 />
               )}

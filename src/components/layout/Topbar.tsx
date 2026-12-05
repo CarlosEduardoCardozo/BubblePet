@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MobileNav } from "./MobileNav";
+import { Assistente } from "@/components/assistente/Assistente";
 import type { MenuAcesso } from "./nav-items";
 
 function iniciais(nome: string) {
@@ -30,9 +31,10 @@ export function Topbar({
   return (
     <header className="flex h-16 items-center gap-2 px-4 pt-2 md:h-20 md:px-8 lg:pt-6 lg:pr-10 lg:pl-4">
       <MobileNav menu={menu} />
-      <span className="truncate text-sm font-semibold text-muted-foreground">{petshopNome}</span>
+      <span className="hidden truncate text-sm font-semibold text-muted-foreground sm:inline">{petshopNome}</span>
 
       <div className="ml-auto flex items-center gap-2">
+        {(menu.modulos.includes("agenda") || menu.modulos.includes("clientes")) && <Assistente />}
         {(() => {
           const classe = cn(
             "flex h-10 items-center gap-2 rounded-full glass px-3.5 text-xs font-semibold transition-colors",

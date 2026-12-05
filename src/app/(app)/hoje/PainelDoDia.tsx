@@ -27,6 +27,8 @@ export type CartaoDia = {
   etapa: Etapa | null;
   etapaEm: string | null;
   prontoAvisadoEm: string | null;
+  /** Volta para casa pelo leva e traz: quem avisa o tutor é o motorista. */
+  voltaPeloMotorista: boolean;
   plano: boolean;
   adicionais: string[];
   petNome: string;
@@ -113,6 +115,7 @@ export function PainelDoDia({
         else if (r.aviso === "whatsapp_off") toast.warning(`${c.petNome} pronto. WhatsApp desconectado: avise o tutor por telefone.`);
         else if (r.erroAviso) toast.error(`${c.petNome} pronto, mas o aviso não saiu: ${r.erroAviso}`);
         else if (r.aviso === "ja_avisado") toast.success(`${c.petNome} pronto (o tutor já tinha sido avisado).`);
+        else if (r.aviso === "leva_traz") toast.success(`${c.petNome} pronto. Volta pelo leva e traz: o motorista avisa o tutor.`);
         else toast.success(`${c.petNome} pronto.`);
       } else if (etapa === "entregue") {
         toast.success(`${c.petNome} entregue. Atendimento concluído.`);
@@ -306,7 +309,11 @@ function Cartao({
       </div>
       {col === "pronto" && (
         <p className="text-xs font-semibold text-[#5c3d00]">
-          {c.prontoAvisadoEm ? `Tutor avisado às ${hora(c.prontoAvisadoEm)}` : "Tutor ainda não avisado"}
+          {c.voltaPeloMotorista
+            ? "Volta pelo leva e traz"
+            : c.prontoAvisadoEm
+              ? `Tutor avisado às ${hora(c.prontoAvisadoEm)}`
+              : "Tutor ainda não avisado"}
         </p>
       )}
 

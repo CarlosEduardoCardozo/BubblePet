@@ -7,6 +7,8 @@ import { AGENDAMENTO_STATUSES, STATUS_COLORS, STATUS_LABELS } from "@/lib/agenda
 import { AjudaVideo } from "@/components/tutoriais/Tutoriais";
 
 export type AgendaViewType = "timeGridWeek" | "timeGridDay";
+/** Modos da tela: os do calendário mais o dia em lista e por rota. */
+export type AgendaModo = AgendaViewType | "lista" | "rotas";
 
 export function AgendaToolbar({
   title,
@@ -20,12 +22,12 @@ export function AgendaToolbar({
   onCancelarDia,
 }: {
   title: string;
-  view: AgendaViewType;
+  view: AgendaModo;
   painelAberto: boolean;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
-  onChangeView: (view: AgendaViewType) => void;
+  onChangeView: (view: AgendaModo) => void;
   onTogglePainel: () => void;
   onCancelarDia: () => void;
 }) {
@@ -84,6 +86,8 @@ export function AgendaToolbar({
           [
             ["timeGridDay", "Dia"],
             ["timeGridWeek", "Semana"],
+            ["lista", "Lista"],
+            ["rotas", "Rotas"],
           ] as const
         ).map(([value, label]) => (
           <button

@@ -18,7 +18,9 @@ import {
   Receipt,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
+  X,
   Wallet,
 } from "lucide-react";
 import {
@@ -30,6 +32,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -59,6 +62,13 @@ export type FechamentoRow = {
   tutorNome: string;
   tutorTelefone: string;
   totalCentavos: number;
+  /** Quanto foi pago (só quando pago). Diferente do total = pagou a mais/menos. */
+  valorPagoCentavos: number | null;
+  /** O que faltou já entrou num extrato seguinte. */
+  saldoLevado: boolean;
+  /** Parte do total que veio de extrato anterior pago a menos. */
+  saldoAnteriorCentavos: number;
+  petNomes: string[];
   status: "aberto" | "pago";
   servicos: number;
   mensalidades: number;
@@ -82,6 +92,29 @@ type Resumo = {
   atendimentosCobertos: number;
   pendentes: number;
 };
+
+type Filtro = "todos" | "nao_enviado" | "aguardando" | "pago" | "parcial";
+
+const FILTROS: { valor: Filtro; label: string }[] = [
+  { valor: "todos", label: "Todos" },
+  { valor: "nao_enviado", label: "Não enviados" },
+  { valor: "aguardando", label: "Aguardando pagamento" },
+  { valor: "pago", label: "Pagos" },
+  { valor: "parcial", label: "Pagos a menos" },
+];
+
+function situacaoDe(f: FechamentoRow): Exclude<Filtro, "todos" | "parcial"> {
+  if (f.status === "pago") return "pago";
+  return f.enviadoEm ? "aguardando" : "nao_enviado";
+}
+
+function pagoAMenos(f: FechamentoRow): boolean {
+  return f.status === "pago" && f.valorPagoCentavos != null && f.valorPagoCentavos < f.totalCentavos;
+}
+
+function semAcento(t: string): string {
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
 
 function periodoLabel(inicio: string | null, fim: string | null): string {
   if (!inicio || !fim) return "—";
@@ -138,6 +171,8 @@ export function FinanceiroView({
   const [enviandoId, setEnviandoId] = useState<string | null>(null);
   const [confirmGerar, setConfirmGerar] = useState(false);
   const [juntando, setJuntando] = useState<FechamentoRow | null>(null);
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("todos");
 
   const mes = DateTime.fromISO(competencia, { zone: ZONE });
   const mesLabel = (() => {
@@ -259,6 +294,7 @@ export function FinanceiroView({
   function alternarPago(f: FechamentoRow) {
     if (f.status !== "pago") {
       setPagando({ id: f.id, tutorNome: f.tutorNome, totalCentavos: f.totalCentavos });
+
       return;
     }
     startTransition(async () => {
@@ -273,7 +309,12 @@ export function FinanceiroView({
     if (!pagando) return null;
     const r = await marcarPago(pagando.id, true, pagamento);
     if ("error" in r) return r.error;
-    toast.success(`${pagando.tutorNome} marcado como pago e lançado no Caixa.`);
+    const falta = pagando.totalCentavos - (pagamento.valorCentavos ?? pagando.totalCentavos);
+    toast.success(
+      falta > 0
+        ? `${pagando.tutorNome}: ${formatCentavos(pagamento.valorCentavos!)} lançado no Caixa. Os ${formatCentavos(falta)} que faltam entram no próximo extrato.`
+        : `${pagando.tutorNome} marcado como pago e lançado no Caixa.`
+    );
     router.refresh();
     return null;
   }
@@ -290,6 +331,25 @@ export function FinanceiroView({
   // reenviar um já enviado é pelo botão da linha.
   const rascunhos = fechamentos.filter((f) => f.status === "aberto" && !f.enviadoEm);
   const ocupado = isPending || !!enviando;
+
+  const termo = semAcento(busca);
+  const contagem: Record<Filtro, number> = {
+    todos: fechamentos.length,
+    nao_enviado: fechamentos.filter((f) => situacaoDe(f) === "nao_enviado").length,
+    aguardando: fechamentos.filter((f) => situacaoDe(f) === "aguardando").length,
+    pago: fechamentos.filter((f) => situacaoDe(f) === "pago").length,
+    parcial: fechamentos.filter(pagoAMenos).length,
+  };
+  const visiveis = fechamentos.filter((f) => {
+    if (filtro === "parcial" ? !pagoAMenos(f) : filtro !== "todos" && situacaoDe(f) !== filtro) return false;
+    if (!termo) return true;
+    const telefone = f.tutorTelefone.replace(/\D/g, "");
+    const digitos = busca.replace(/\D/g, "");
+    return (
+      semAcento(`${f.tutorNome} ${f.petNomes.join(" ")}`).includes(termo) ||
+      (digitos.length >= 4 && telefone.includes(digitos))
+    );
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -442,6 +502,65 @@ export function FinanceiroView({
           />
         )
       ) : (
+        <>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:max-w-xs">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar tutor, pet ou telefone"
+              aria-label="Buscar tutor, pet ou telefone"
+              className="pl-9 pr-8"
+            />
+            {busca && (
+              <button
+                type="button"
+                onClick={() => setBusca("")}
+                aria-label="Limpar busca"
+                className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {FILTROS.filter((x) => x.valor !== "parcial" || contagem.parcial > 0).map((x) => (
+              <button
+                key={x.valor}
+                type="button"
+                aria-pressed={filtro === x.valor}
+                onClick={() => setFiltro(x.valor)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  filtro === x.valor
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-white/70 text-muted-foreground hover:text-foreground dark:bg-white/5"
+                )}
+              >
+                {x.label}
+                <span className={cn("rounded-full px-1.5 text-[11px]", filtro === x.valor ? "bg-white/25" : "bg-muted")}>
+                  {contagem[x.valor]}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {visiveis.length === 0 ? (
+          <p className="glass rounded-card px-4 py-8 text-center text-sm text-muted-foreground">
+            Nenhum extrato {termo ? "com essa busca" : "nesse filtro"}.{" "}
+            <button
+              type="button"
+              className="text-primary underline"
+              onClick={() => {
+                setBusca("");
+                setFiltro("todos");
+              }}
+            >
+              Ver todos
+            </button>
+          </p>
+        ) : (
         <div className="overflow-hidden rounded-card glass">
           <Table>
             <TableHeader>
@@ -455,12 +574,15 @@ export function FinanceiroView({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {fechamentos.map((f) => (
+              {visiveis.map((f) => (
                 <TableRow key={f.id}>
                   <TableCell>
                     <div className="flex flex-col">
                       <span className="font-medium">{f.tutorNome}</span>
-                      <span className="text-xs text-muted-foreground">{formatPhoneBR(f.tutorTelefone)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {formatPhoneBR(f.tutorTelefone)}
+                        {f.petNomes.length > 0 && ` · ${f.petNomes.join(", ")}`}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell className="hidden text-sm sm:table-cell">
@@ -470,14 +592,41 @@ export function FinanceiroView({
                     {[
                       f.mensalidades > 0 && `${f.mensalidades} mensalidade${f.mensalidades === 1 ? "" : "s"}`,
                       f.servicos > 0 && `${f.servicos} banho${f.servicos === 1 ? "" : "s"}`,
+                      f.saldoAnteriorCentavos > 0 && "saldo anterior",
                     ]
                       .filter(Boolean)
                       .join(" · ") || "—"}
                   </TableCell>
-                  <TableCell className="font-medium">{formatCentavos(f.totalCentavos)}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span className="font-medium">{formatCentavos(f.totalCentavos)}</span>
+                      {f.saldoAnteriorCentavos > 0 && (
+                        <span className="text-[11px] text-muted-foreground">
+                          inclui {formatCentavos(f.saldoAnteriorCentavos)} de saldo
+                        </span>
+                      )}
+                      {f.status === "pago" && f.valorPagoCentavos != null && f.valorPagoCentavos !== f.totalCentavos && (
+                        <span
+                          className={cn(
+                            "text-[11px]",
+                            f.valorPagoCentavos < f.totalCentavos ? "text-warning-foreground" : "text-success"
+                          )}
+                        >
+                          pagou {formatCentavos(f.valorPagoCentavos)}
+                          {f.valorPagoCentavos < f.totalCentavos
+                            ? ` · falta ${formatCentavos(f.totalCentavos - f.valorPagoCentavos)} ${f.saldoLevado ? "(no próximo extrato)" : "(vai pro próximo)"}`
+                            : ` (+${formatCentavos(f.valorPagoCentavos - f.totalCentavos)})`}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <div className="flex flex-col items-start gap-0.5">
-                      {f.status === "pago" ? (
+                      {pagoAMenos(f) ? (
+                        <Badge variant="secondary" className="bg-warning/15 text-warning-foreground">
+                          <Check size={12} /> Pago em parte
+                        </Badge>
+                      ) : f.status === "pago" ? (
                         <Badge variant="secondary" className="bg-success/10 text-success">
                           <Check size={12} /> Pago
                         </Badge>
@@ -564,6 +713,8 @@ export function FinanceiroView({
             </TableBody>
           </Table>
         </div>
+        )}
+        </>
       )}
 
       <ConfirmDialog
