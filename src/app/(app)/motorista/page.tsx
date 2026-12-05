@@ -8,6 +8,7 @@ import { lerAdicionais } from "@/lib/adicionais";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
 import { lerMapa, rotaDoAgendamento, rotasDoDia, type Rota } from "@/lib/rotas";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 export const metadata = { title: "Leva e traz · BubblePet" };
 
@@ -64,7 +65,10 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
     supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
-    supabase.from("pets").select("id, nome, tutores!inner(nome, ativo)").eq("ativo", true).order("nome").limit(5000),
+    // O banco corta em 1000 mesmo com .limit maior: lê em páginas.
+    todasAsLinhas((de, ate) =>
+      supabase.from("pets").select("id, nome, tutores!inner(nome, ativo)").eq("ativo", true).order("nome").order("id").range(de, ate)
+    ),
     supabase
       .from("servicos")
       .select("id, nome, preco_centavos, preco_pequeno_centavos, preco_medio_centavos, preco_grande_centavos")

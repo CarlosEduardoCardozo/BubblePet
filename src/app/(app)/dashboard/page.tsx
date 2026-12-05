@@ -13,7 +13,6 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { acessoAtual, pode } from "@/lib/acesso";
 import { MODULOS } from "@/lib/permissoes";
-import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { formatCentavos } from "@/lib/currency";
 import { competenciaDe } from "@/lib/fechamento/calcular";
 import { carregarBaseFechamento } from "@/lib/fechamento/carregar";
@@ -85,8 +84,10 @@ export default async function DashboardPage({
 }) {
   const { sem_acesso: semAcesso } = await searchParams;
   const supabase = await createClient();
-  const petshopId = await getCurrentPetshopId(supabase);
+  // O petshop vem do perfil já lido pelo layout nesta requisição.
   const acesso = await acessoAtual();
+  if (!acesso) redirect("/login");
+  const petshopId = acesso.petshopId;
   // Motorista entra direto na tela dele (no celular, o início não serve pra nada).
   if (acesso && !acesso.dono && acesso.modulos.length === 1 && acesso.modulos[0] === "motorista" && !semAcesso) {
     redirect("/motorista");

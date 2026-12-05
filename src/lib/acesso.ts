@@ -15,16 +15,42 @@ export type Acesso = {
   modulos: Modulo[];
 };
 
+export type PerfilDoUsuario = {
+  nome: string;
+  petshop_id: string;
+  role: string;
+  permissoes: unknown;
+  ativo: boolean;
+  ultimo_uso_em: string | null;
+  petshops: unknown;
+};
+
+/**
+ * Perfil do usuário logado, lido uma vez por requisição: o layout do painel
+ * e as páginas (via acessoAtual) usam a mesma leitura, em vez de cada um ir
+ * ao banco buscar o perfil de novo.
+ */
+export const perfilDoUsuario = cache(
+  async (): Promise<{ user: { id: string; email: string }; perfil: PerfilDoUsuario | null } | null> => {
+    const supabase = await createClient();
+    const user = await usuarioAtual(supabase);
+    if (!user) return null;
+    const { data: perfil } = await supabase
+      .from("perfis")
+      .select(
+        "nome, petshop_id, role, permissoes, ativo, ultimo_uso_em, petshops(nome, whatsapp_status, plano_status, teste_ate, onboarding)"
+      )
+      .eq("id", user.id)
+      .maybeSingle();
+    return { user, perfil: (perfil as PerfilDoUsuario | null) ?? null };
+  }
+);
+
 /** Usuário logado e o que ele pode ver (uma consulta por requisição). */
 export const acessoAtual = cache(async (): Promise<Acesso | null> => {
-  const supabase = await createClient();
-  const user = await usuarioAtual(supabase);
-  if (!user) return null;
-  const { data: perfil } = await supabase
-    .from("perfis")
-    .select("nome, petshop_id, role, permissoes, ativo")
-    .eq("id", user.id)
-    .maybeSingle();
+  const lido = await perfilDoUsuario();
+  if (!lido) return null;
+  const { user, perfil } = lido;
   if (!perfil || !perfil.ativo) return null;
   const dono = perfil.role === "dono";
   return {

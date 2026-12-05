@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { competenciaDe, intervaloCompetencia } from "@/lib/fechamento/calcular";
 import { ServicosTable } from "./ServicosTable";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 const PAGE_SIZE = 20;
 
@@ -32,12 +33,16 @@ export default async function ServicosPage({
   const [{ data: servicos, count, error }, { data: planos }, { data: agsMes }] = await Promise.all([
     query,
     supabase.from("planos").select("servico_id").eq("ativo", true),
-    supabase
-      .from("agendamentos")
-      .select("servico_id")
-      .neq("status", "cancelado")
-      .gte("inicio", inicio)
-      .lt("inicio", fim),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("agendamentos")
+        .select("servico_id")
+        .neq("status", "cancelado")
+        .gte("inicio", inicio)
+        .lt("inicio", fim)
+        .order("id")
+        .range(de, ate)
+    ),
   ]);
 
   const totalPages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { carregarCartoes, carregarConfigFidelidade } from "@/lib/fidelidade-carregar";
 import { FidelidadeView, type LinhaCartao } from "./FidelidadeView";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 export const metadata = { title: "Fidelidade · BubblePet" };
 
@@ -14,7 +15,9 @@ export default async function FidelidadePage() {
 
   const [cartoes, tutoresRes, servicosRes, avisosRes, petshopRes] = await Promise.all([
     carregarCartoes(supabase, petshopId, config).catch(() => null),
-    supabase.from("tutores").select("id, nome, telefone, pets(nome)").eq("petshop_id", petshopId).eq("ativo", true),
+    todasAsLinhas((de, ate) =>
+      supabase.from("tutores").select("id, nome, telefone, pets(nome)").eq("petshop_id", petshopId).eq("ativo", true).order("id").range(de, ate)
+    ),
     supabase.from("servicos").select("id, nome").eq("petshop_id", petshopId).eq("ativo", true).order("nome"),
     supabase.from("fidelidade_avisos").select("id", { count: "exact", head: true }).eq("petshop_id", petshopId).eq("status", "enviado").gte("criado_em", desde30),
     supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
