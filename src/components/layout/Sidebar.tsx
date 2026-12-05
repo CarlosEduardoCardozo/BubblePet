@@ -51,7 +51,12 @@ export function NavLinks({
             </div>
           )}
           {grupo.itens.map(({ href, label, icon: Icon }) => {
-            const active = pathname.startsWith(href);
+            // O item mais específico ganha (Financeiro x Financeiro › Cobranças online).
+            const active =
+              pathname.startsWith(href) &&
+              !grupos.some((g) =>
+                g.itens.some((o) => o.href !== href && o.href.startsWith(href) && pathname.startsWith(o.href))
+              );
             return (
               <Link
                 key={href}

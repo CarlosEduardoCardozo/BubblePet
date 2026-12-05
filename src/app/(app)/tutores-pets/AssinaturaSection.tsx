@@ -17,6 +17,7 @@ import {
   cancelarAssinatura,
   removerPetDoPlano,
 } from "./planos-actions";
+import { MensalidadeAsaas } from "./MensalidadeAsaas";
 
 type PlanoOption = { id: string; nome: string; creditos_mes: number; preco_centavos: number };
 
@@ -447,6 +448,7 @@ export function AssinaturaSection({
             Cancelar plano
           </Button>
         </div>
+        <MensalidadeAsaas assinaturaId={assinatura.id} />
         <PetsAdicionais
           assinatura={assinatura}
           outrosPets={outrosPets}

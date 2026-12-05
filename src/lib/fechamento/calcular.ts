@@ -43,6 +43,8 @@ export type AgendamentoConcluido = {
 
 export type AssinaturaAtiva = {
   id: string;
+  /** Mensalidade cobrada por assinatura recorrente no Asaas (fora do extrato). */
+  cobradaNoAsaas?: boolean;
   pet: { id: string; nome: string; tutor_id: string };
   plano: { nome: string; preco_centavos: number; creditos_mes?: number; servicoNome?: string | null };
   /** Valor combinado pra este pet; null = preço do plano. */

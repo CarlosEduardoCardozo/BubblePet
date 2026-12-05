@@ -15,6 +15,7 @@ import { templateFechamento, templateRelatorio } from "@/lib/whatsapp-templates"
 import { DateTime } from "luxon";
 import { hojeISO } from "@/lib/lancamentos";
 import { apagarEntradaDoExtrato, lancarEntrada, reabrirExtrato } from "@/lib/lancamentos-entrada";
+import { contaDoPetshop, criarCobranca, type CobrancaCriada } from "@/lib/asaas/conta";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -178,6 +179,8 @@ function um<T>(v: Um<T>): T | undefined {
 export type ResultadoEnvioLote = {
   enviados: number;
   falhas: { tutorNome: string; erro: string }[];
+  /** Enviados com a chave Pix porque não deu pra gerar a cobrança no Asaas (ex.: sem CPF). */
+  semAsaas?: { tutorNome: string; motivo: string }[];
 };
 
 /**
@@ -201,12 +204,32 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
       .in("id", ids.slice(0, 25)),
   ]);
   if (!petshop) return { enviados: 0, falhas: [{ tutorNome: "—", erro: "Petshop não encontrado." }] };
+  // Conta Asaas conectada: cada extrato leva o link de pagamento (Pix, boleto
+  // ou cartão) e o webhook marca como pago sozinho.
+  const contaAsaas = await contaDoPetshop(petshopId);
 
   for (const f of fechamentos ?? []) {
     const tutor = um(f.tutores as Um<{ nome: string; telefone: string }>);
     if (!tutor) continue;
     try {
       const itens = f.itens as ItemFechamento[];
+      let cobranca: CobrancaCriada | null = null;
+      if (contaAsaas && f.status !== "pago" && f.total_centavos >= 500) {
+        try {
+          cobranca = await criarCobranca(contaAsaas, {
+            origem: "extrato",
+            tutorId: f.tutor_id,
+            valorCentavos: f.total_centavos,
+            descricao: `Extrato ${DateTime.fromISO(f.competencia).setLocale("pt-BR").toFormat("LLLL/yyyy")} — ${tutor.nome}`,
+            fechamentoId: f.id,
+          });
+        } catch (e) {
+          (resultado.semAsaas ??= []).push({
+            tutorNome: tutor.nome,
+            motivo: e instanceof Error ? e.message : "Falha no Asaas.",
+          });
+        }
+      }
       const pdf = await renderFechamentoPdf({
         petshop,
         tutor,
@@ -228,6 +251,7 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
           tutorNome: tutor.nome,
           resumo: resumirFechamento(itens),
           chavePix: petshop.chave_pix,
+          linkPagamento: cobranca?.invoiceUrl ?? null,
         }),
       });
       if (!texto.ok) {
@@ -248,6 +272,16 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
       if (!documento.ok) {
         resultado.falhas.push({ tutorNome: tutor.nome, erro: `Texto enviado, PDF falhou: ${documento.erro}` });
         continue;
+      }
+      // 3) O Pix copia e cola sozinho numa mensagem, fácil de copiar.
+      if (cobranca?.pixCopiaCola) {
+        await enviarMensagemWhatsapp({
+          petshopId,
+          tutorId: f.tutor_id,
+          numeroE164: tutor.telefone,
+          tipo: "fechamento",
+          texto: cobranca.pixCopiaCola,
+        });
       }
       await supabase.from("fechamentos").update({ enviado_em: new Date().toISOString() }).eq("id", f.id);
       resultado.enviados += 1;

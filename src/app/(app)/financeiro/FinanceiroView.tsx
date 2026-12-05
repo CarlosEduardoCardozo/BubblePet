@@ -210,6 +210,15 @@ export function FinanceiroView({
         { duration: 8000 }
       );
     }
+    if (r.semAsaas?.length) {
+      toast.warning(
+        `${r.semAsaas.length} extrato${r.semAsaas.length === 1 ? "" : "s"} foi com a chave Pix, sem link do Asaas: ${r.semAsaas
+          .slice(0, 3)
+          .map((x) => x.tutorNome)
+          .join(", ")}. ${r.semAsaas[0]?.motivo ?? ""}`,
+        { duration: 10000 }
+      );
+    }
   }
 
   async function enviarLote(ids: string[]) {
@@ -219,6 +228,7 @@ export function FinanceiroView({
       const r = await enviarFechamentos(ids.slice(i, i + LOTE));
       acumulado.enviados += r.enviados;
       acumulado.falhas.push(...r.falhas);
+      if (r.semAsaas?.length) (acumulado.semAsaas ??= []).push(...r.semAsaas);
       setEnviando({ feitos: Math.min(ids.length, i + LOTE), total: ids.length });
     }
     setEnviando(null);

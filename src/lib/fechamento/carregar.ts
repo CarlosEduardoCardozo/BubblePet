@@ -72,7 +72,7 @@ async function carregarAssinaturasAtivas(
   let query = supabase
     .from("assinaturas")
     .select(
-      "id, inicio, preco_centavos, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
+      "id, inicio, preco_centavos, asaas_subscription_id, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
     )
     .eq("petshop_id", petshopId)
     .eq("status", "ativa");
@@ -88,6 +88,7 @@ async function carregarAssinaturasAtivas(
     if (!pet || !plano) continue;
     ativas.push({
       id: row.id,
+      cobradaNoAsaas: !!row.asaas_subscription_id,
       pet,
       plano: {
         nome: plano.nome,
@@ -211,7 +212,8 @@ export async function carregarPendencias(
 
   const fechamentos = calcularFechamentos({
     agendamentos: paraAgendamentos(ags as LinhaAgendamento[] | null),
-    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id)),
+    // Mensalidade cobrada pela assinatura recorrente do Asaas não entra no extrato.
+    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id) && !a.cobradaNoAsaas),
     competencia: opts.competencia,
   });
 

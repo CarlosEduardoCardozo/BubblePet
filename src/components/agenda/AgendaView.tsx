@@ -122,6 +122,7 @@ export function AgendaView({
   servicos,
   horario,
   whatsappConectado,
+  asaasConectado = false,
   avisos,
   petshopId,
 }: {
@@ -130,6 +131,7 @@ export function AgendaView({
   servicos: ServicoOption[];
   horario: HorarioFuncionamento;
   whatsappConectado: boolean;
+  asaasConectado?: boolean;
   avisos: AvisosConfig;
   petshopId: string;
 }) {
@@ -551,6 +553,7 @@ export function AgendaView({
         avisos={avisos}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        asaasConectado={asaasConectado}
         onAtualizado={reload}
         onChanged={() => {
           setDetalheId(null);
