@@ -74,6 +74,7 @@ export function PlanoSheet({
         setError(result.error);
       } else {
         toast.success(isEdit ? "Plano atualizado." : "Plano criado.");
+        if (result.aviso) toast.warning(result.aviso, { duration: 10000 });
         onOpenChange(false);
       }
     });

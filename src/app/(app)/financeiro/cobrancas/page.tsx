@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { statusAsaas } from "@/app/(app)/asaas-actions";
+import { saudeAsaas, statusAsaas } from "@/app/(app)/asaas-actions";
 import { CobrancasOnlineView, type CobrancaLinha, type LinkLinha } from "./CobrancasOnlineView";
 
 export default async function CobrancasOnlinePage() {
   const supabase = await createClient();
-  const [status, { data: links }, { data: cobrancas }] = await Promise.all([
+  const [status, saude, { data: links }, { data: cobrancas }] = await Promise.all([
     statusAsaas(),
+    saudeAsaas(),
     supabase
       .from("asaas_links")
       .select("id, nome, valor_centavos, recorrente, url, ativo, criado_em")
@@ -16,7 +17,7 @@ export default async function CobrancasOnlinePage() {
       .limit(50),
     supabase
       .from("cobrancas")
-      .select("id, origem, descricao, valor_centavos, valor_liquido_centavos, status, vencimento, pago_em, invoice_url, forma, criado_em, tutores(nome)")
+      .select("id, origem, descricao, valor_centavos, valor_liquido_centavos, valor_estornado_centavos, status, vencimento, pago_em, invoice_url, forma, criado_em, tutores(nome, telefone)")
       .order("criado_em", { ascending: false })
       .limit(100),
   ]);
@@ -42,6 +43,7 @@ export default async function CobrancasOnlinePage() {
   return (
     <CobrancasOnlineView
       sandbox={status.ambiente === "sandbox"}
+      saude={saude}
       links={(links ?? []) as LinkLinha[]}
       cobrancas={(cobrancas ?? []).map((c) => ({
         id: c.id,
@@ -49,6 +51,7 @@ export default async function CobrancasOnlinePage() {
         descricao: c.descricao,
         valorCentavos: c.valor_centavos,
         liquidoCentavos: c.valor_liquido_centavos,
+        estornadoCentavos: c.valor_estornado_centavos ?? 0,
         status: c.status,
         vencimento: c.vencimento,
         pagoEm: c.pago_em,
@@ -56,6 +59,7 @@ export default async function CobrancasOnlinePage() {
         forma: c.forma,
         criadoEm: c.criado_em,
         tutorNome: (c.tutores as unknown as { nome: string } | null)?.nome ?? null,
+        tutorTemWhatsapp: !!(c.tutores as unknown as { telefone: string | null } | null)?.telefone,
       })) as CobrancaLinha[]}
     />
   );
