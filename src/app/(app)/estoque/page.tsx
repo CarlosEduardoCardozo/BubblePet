@@ -8,7 +8,7 @@ export default async function EstoquePage() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("produtos")
-    .select("id, nome, marca, categoria, conteudo, quantidade, unidade, minimo, custo_centavos, preco_centavos, atualizado_em")
+    .select("id, nome, marca, categoria, conteudo, quantidade, unidade, minimo, custo_centavos, preco_centavos, atualizado_em, ncm, cfop, gtin, cest, icms_situacao")
     .eq("ativo", true)
     .order("nome");
 

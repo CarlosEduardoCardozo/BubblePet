@@ -57,6 +57,8 @@ import {
 import { LembreteButton } from "./LembreteButton";
 import { FidelidadeBloco } from "./FidelidadeBloco";
 import { ChegadaBloco } from "./ChegadaBloco";
+import { NotaServicoBloco } from "@/components/fiscal/NotaServicoBloco";
+import { emitirNotaAtendimento } from "@/app/(app)/fiscal/actions";
 import { AvisosBloco } from "./AvisosBloco";
 import type { AvisosConfig } from "@/lib/avisos";
 import {
@@ -103,6 +105,7 @@ export function AgendamentoDetailSheet({
   avisos,
   petshopId,
   whatsappConectado,
+  fiscalServico = false,
   onAtualizado,
   onChanged,
 }: {
@@ -116,6 +119,7 @@ export function AgendamentoDetailSheet({
   avisos: AvisosConfig;
   petshopId: string;
   whatsappConectado: boolean;
+  fiscalServico?: boolean;
   /** Recarrega a agenda sem fechar a folha. */
   onAtualizado?: () => void;
   onChanged: () => void;
@@ -498,6 +502,15 @@ export function AgendamentoDetailSheet({
                   inicioISO={dados.inicio}
                   lembretes={dados.lembretes}
                   opcoes={avisos.lembretes.map((l) => l.horas)}
+                  onAtualizado={() => onAtualizado?.()}
+                />
+              )}
+
+              {fiscalServico && dados.status !== "cancelado" && dados.status !== "faltou" && (
+                <NotaServicoBloco
+                  key={`nota-${dados.id}`}
+                  notas={dados.notas}
+                  emitir={() => emitirNotaAtendimento(dados.id)}
                   onAtualizado={() => onAtualizado?.()}
                 />
               )}

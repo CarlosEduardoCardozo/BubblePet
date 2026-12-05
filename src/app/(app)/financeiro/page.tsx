@@ -1,3 +1,4 @@
+import type { NotaResumo } from "@/components/fiscal/NotaStatus";
 import { DateTime } from "luxon";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
@@ -40,7 +41,7 @@ export default async function FinanceiroPage({
       supabase
         .from("fechamentos")
         .select(
-          "id, tutor_id, total_centavos, status, itens, enviado_em, pago_em, periodo_inicio, periodo_fim, tutores(nome, telefone)"
+          "id, tutor_id, total_centavos, status, itens, enviado_em, pago_em, periodo_inicio, periodo_fim, tutores(nome, telefone), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)"
         )
         .eq("competencia", competencia)
         .order("criado_em", { ascending: false }),
@@ -114,6 +115,7 @@ export default async function FinanceiroPage({
       periodoInicio: r.periodo_inicio,
       periodoFim: r.periodo_fim,
       extratosAbertosDoCliente: abertosPorTutor.get(r.tutor_id) ?? 0,
+      notas: ((r.notas_fiscais as unknown as NotaResumo[]) ?? []).sort((a, b) => a.criado_em.localeCompare(b.criado_em)),
       novidadesDepoisDoEnvio:
         r.status === "aberto" && !!r.enviado_em && comNovidade.has(r.tutor_id) && !rascunhoDoTutor.has(r.tutor_id),
     };
@@ -125,6 +127,7 @@ export default async function FinanceiroPage({
   const aCobrar = pendencias.filter((p) => p.totalCentavos > 0);
   const pendentes = aCobrar.filter((p) => rascunhoPorTutor.get(p.tutorId) !== p.totalCentavos).length;
 
+  const { data: fiscal } = await supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle();
   const totais = totalizar(base.fechamentos);
   const recebido = fechamentos.filter((f) => f.status === "pago").reduce((s, f) => s + f.totalCentavos, 0);
 
@@ -142,6 +145,7 @@ export default async function FinanceiroPage({
         atendimentosCobertos: totais.atendimentosCobertos,
         pendentes,
       }}
+      fiscalServico={!!fiscal?.liberado && !!fiscal?.habilita_nfse && !!fiscal?.sincronizado_em}
       petshop={{
         temPix: !!petshop?.chave_pix,
         temTelefone: !!petshop?.telefone,

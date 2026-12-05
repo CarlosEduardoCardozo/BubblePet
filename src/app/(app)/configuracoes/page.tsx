@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import Link from "next/link";
-import { ChevronRight, CreditCard, MessageSquareText } from "lucide-react";
+import { ChevronRight, CreditCard, MessageSquareText, Receipt } from "lucide-react";
 import { appUrl } from "@/lib/app-url";
 import { horarioDoDia, horarioDoPetshop } from "@/lib/agenda/slots";
 import { garantirWebhook } from "@/lib/whatsapp";
@@ -18,7 +18,7 @@ export default async function ConfiguracoesPage({
   const { bemvindo } = await searchParams;
   const supabase = await createClient();
 
-  const [{ data: petshop, error }, { data: mensagens }] = await Promise.all([
+  const [{ data: petshop, error }, { data: mensagens }, { data: fiscal }] = await Promise.all([
     supabase
       .from("petshops")
       .select(
@@ -30,6 +30,7 @@ export default async function ConfiguracoesPage({
       .select("id, numero, tipo, status, erro, criado_em")
       .order("criado_em", { ascending: false })
       .limit(10),
+    supabase.from("petshop_fiscal").select("liberado, sincronizado_em").maybeSingle(),
   ]);
 
   if (error || !petshop) {
@@ -140,6 +141,25 @@ export default async function ConfiguracoesPage({
             </span>
             <ChevronRight size={16} className="text-muted-foreground group-hover:text-primary" />
           </Link>
+          {fiscal?.liberado && (
+            <Link
+              href="/configuracoes/fiscal"
+              className="group flex items-center gap-3 rounded-card glass px-4 py-3 transition-colors hover:border-primary/50"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Receipt size={18} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-sm font-medium">Notas fiscais</span>
+                <span className="text-xs text-muted-foreground">
+                  {fiscal.sincronizado_em
+                    ? "Dados da empresa, certificado e padrões da NFS-e, NFC-e e NF-e."
+                    : "Falta cadastrar a empresa e o certificado para emitir notas."}
+                </span>
+              </span>
+              <ChevronRight size={16} className="text-muted-foreground group-hover:text-primary" />
+            </Link>
+          )}
           <LinkPublicoCard
             slug={petshop.slug}
             baseUrl={baseUrl}

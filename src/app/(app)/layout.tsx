@@ -68,7 +68,9 @@ export default async function AppLayout({
   // Teste e tolerância acabaram: bloqueia até assinar (o admin em modo suporte passa).
   if (situacao.tipo === "expirado" && !suporte && !ehAdmin(user.email)) redirect("/assinar");
   const dono = perfil?.role === "dono";
+  const { data: fiscal } = await supabase.from("petshop_fiscal").select("liberado").maybeSingle();
   const menu = {
+    fiscal: !!fiscal?.liberado,
     // No modo suporte o admin vê exatamente o que o usuário vê.
     admin: !suporte && ehAdmin(user.email),
     dono,

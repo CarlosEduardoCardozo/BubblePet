@@ -109,3 +109,25 @@ export async function definirPlanoConta(
   revalidatePath("/", "layout");
   return { success: true };
 }
+
+/** Liga ou desliga o módulo fiscal (Focus NFe) de um petshop. */
+export async function liberarFiscal(petshopId: string, liberado: boolean): Promise<ActionResult> {
+  const admin = await exigirAdmin();
+  if (!admin) return { error: "Sem permissão." };
+  const db = createAdminClient();
+  const { error } = await db.from("petshop_fiscal").upsert(
+    {
+      petshop_id: petshopId,
+      liberado,
+      liberado_em: liberado ? new Date().toISOString() : null,
+      atualizado_em: new Date().toISOString(),
+    },
+    { onConflict: "petshop_id" }
+  );
+  if (error) return { error: "Não foi possível alterar o módulo fiscal." };
+  if (liberado) {
+    await db.from("petshop_fiscal_segredos").upsert({ petshop_id: petshopId }, { onConflict: "petshop_id", ignoreDuplicates: true });
+  }
+  revalidatePath("/admin");
+  return { success: true };
+}

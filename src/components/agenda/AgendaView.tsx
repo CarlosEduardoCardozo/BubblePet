@@ -36,6 +36,7 @@ import { lerAdicionais, type Adicional } from "@/lib/adicionais";
 import { lembretesDoAgendamento, type AvisosConfig } from "@/lib/avisos";
 import { CancelarDiaDialog } from "./CancelarDiaDialog";
 import type { ChegadaInicial } from "./ChegadaBloco";
+import type { NotaResumo } from "@/components/fiscal/NotaStatus";
 
 // Cores e rótulos moram em src/lib/agendamento.ts (módulo simples, usado
 // também por server components); re-exportados aqui pelos imports antigos.
@@ -85,6 +86,8 @@ export type AgendamentoEvent = {
   lembretes: number[] | null;
   /** Como o pet chegou (marcas, observação, fotos e vídeos), carregado junto com a agenda. */
   chegada: ChegadaInicial;
+  /** Notas fiscais (NFS-e) emitidas para este atendimento. */
+  notas: NotaResumo[];
 };
 
 function hm(valor: string): { hour: number; minute: number } {
@@ -124,6 +127,7 @@ export function AgendaView({
   whatsappConectado,
   avisos,
   petshopId,
+  fiscalServico = false,
 }: {
   pets: PetOption[];
   tutores: TutorOption[];
@@ -132,6 +136,8 @@ export function AgendaView({
   whatsappConectado: boolean;
   avisos: AvisosConfig;
   petshopId: string;
+  /** Módulo fiscal com nota de serviço pronta: mostra o botão no atendimento. */
+  fiscalServico?: boolean;
 }) {
   const calendarRef = useRef<FullCalendar>(null);
   const [events, setEvents] = useState<AgendamentoEvent[]>([]);
@@ -160,7 +166,7 @@ export function AgendaView({
     const { data, error } = await supabase
       .from("agendamentos")
       .select(
-        "id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em)"
+        "id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)"
       )
       .gte("inicio", start.toISOString())
       .lt("inicio", end.toISOString())
@@ -217,6 +223,7 @@ export function AgendaView({
               .sort((a, b) => a.criado_em.localeCompare(b.criado_em))
               .map(({ id, caminho, tipo }) => ({ id, caminho, tipo })),
           },
+          notas: ((row.notas_fiscais as unknown as NotaResumo[]) ?? []).sort((a, b) => a.criado_em.localeCompare(b.criado_em)),
         };
       })
     );
@@ -551,6 +558,7 @@ export function AgendaView({
         avisos={avisos}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        fiscalServico={fiscalServico}
         onAtualizado={reload}
         onChanged={() => {
           setDetalheId(null);

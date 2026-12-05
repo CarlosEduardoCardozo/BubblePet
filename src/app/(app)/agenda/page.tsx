@@ -29,6 +29,7 @@ export default async function AgendaPage() {
   ]);
 
   const horario = horarioDoPetshop(petshop);
+  const { data: fiscal } = await supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle();
 
   return (
     <AgendaView
@@ -45,6 +46,7 @@ export default async function AgendaPage() {
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
       avisos={avisos}
       petshopId={petshopId}
+      fiscalServico={!!fiscal?.liberado && !!fiscal?.habilita_nfse && !!fiscal?.sincronizado_em}
     />
   );
 }

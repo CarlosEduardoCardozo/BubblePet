@@ -44,6 +44,7 @@ export default async function AdminPage() {
     { data: mensagens30 },
     { data: suportes },
     usuarios,
+    { data: fiscais },
   ] = await Promise.all([
     db
       .from("petshops")
@@ -58,7 +59,9 @@ export default async function AdminPage() {
     db.from("mensagens_whatsapp").select("petshop_id").gte("criado_em", desde30).eq("status", "enviada"),
     db.from("acessos_suporte").select("petshop_id, inicio").order("inicio", { ascending: false }).limit(200),
     db.auth.admin.listUsers({ perPage: 1000 }),
+    db.from("petshop_fiscal").select("petshop_id, liberado, ambiente, sincronizado_em"),
   ]);
+  const fiscalPor = new Map((fiscais ?? []).map((f) => [f.petshop_id as string, f]));
 
   const usuarioPorId = new Map(
     (usuarios.data?.users ?? []).map((u) => [u.id, { email: u.email ?? "", login: u.last_sign_in_at ?? null }])
@@ -106,8 +109,13 @@ export default async function AdminPage() {
       agendamentosCriados7d: atividade7d,
       mensagens30d: msgsPor.get(p.id) ?? 0,
       ultimoSuporte: ultimoSuportePor.get(p.id) ?? null,
+      fiscal: {
+        liberado: !!fiscalPor.get(p.id)?.liberado,
+        ambiente: (fiscalPor.get(p.id)?.ambiente as "homologacao" | "producao" | undefined) ?? "homologacao",
+        cadastrado: !!fiscalPor.get(p.id)?.sincronizado_em,
+      },
     };
   });
 
-  return <AdminView contas={contas} />;
+  return <AdminView contas={contas} focusConfigurado={!!process.env.FOCUS_NFE_TOKEN?.trim()} />;
 }

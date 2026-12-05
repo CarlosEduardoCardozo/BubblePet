@@ -1,5 +1,5 @@
 /** Áreas do painel que o dono libera por usuário da equipe. */
-export type Modulo = "agenda" | "clientes" | "planos" | "servicos" | "estoque" | "financeiro" | "configuracoes";
+export type Modulo = "agenda" | "clientes" | "planos" | "servicos" | "estoque" | "vendas" | "financeiro" | "configuracoes";
 
 export const MODULOS: { valor: Modulo; label: string; descricao: string; href: string }[] = [
   { valor: "agenda", label: "Agenda", descricao: "Marcar, remarcar e concluir atendimentos", href: "/agenda" },
@@ -7,6 +7,7 @@ export const MODULOS: { valor: Modulo; label: string; descricao: string; href: s
   { valor: "planos", label: "Planos", descricao: "Criar e editar planos", href: "/planos" },
   { valor: "servicos", label: "Serviços", descricao: "Serviços e preços", href: "/servicos" },
   { valor: "estoque", label: "Estoque", descricao: "Produtos, entradas e saídas (com cadastro pela foto)", href: "/estoque" },
+  { valor: "vendas", label: "Vendas", descricao: "Vender produtos no balcão e emitir o cupom fiscal", href: "/vendas" },
   { valor: "financeiro", label: "Financeiro", descricao: "Fechamentos, extratos e valores", href: "/financeiro" },
   { valor: "configuracoes", label: "Configurações", descricao: "Dados do petshop, WhatsApp e mensagens", href: "/configuracoes" },
 ];
@@ -14,7 +15,7 @@ export const MODULOS: { valor: Modulo; label: string; descricao: string; href: s
 export const TODOS_MODULOS = MODULOS.map((m) => m.valor);
 
 export const PERFIS_PRONTOS: { nome: string; modulos: Modulo[] }[] = [
-  { nome: "Recepção", modulos: ["agenda", "clientes"] },
+  { nome: "Recepção", modulos: ["agenda", "clientes", "vendas"] },
   { nome: "Gerente", modulos: ["agenda", "clientes", "planos", "servicos", "estoque", "financeiro"] },
   { nome: "Acesso total", modulos: TODOS_MODULOS },
 ];
@@ -27,6 +28,7 @@ const ROTAS_DE_MODULO: { href: string; modulo: Modulo }[] = [
   { href: "/hoje", modulo: "agenda" },
   { href: "/relatorios", modulo: "financeiro" },
   { href: "/caixa", modulo: "financeiro" },
+  { href: "/fiscal", modulo: "financeiro" },
 ];
 
 export function moduloDaRota(pathname: string): Modulo | null {

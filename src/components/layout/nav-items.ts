@@ -15,12 +15,14 @@ import {
   UserCog,
   BarChart3,
   GraduationCap,
+  ShoppingBag,
+  Receipt,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Modulo } from "@/lib/permissoes";
 
 /** O que o usuário logado pode ver no menu. */
-export type MenuAcesso = { admin: boolean; dono: boolean; modulos: Modulo[] };
+export type MenuAcesso = { admin: boolean; dono: boolean; modulos: Modulo[]; fiscal: boolean };
 
 export type NavItem = {
   href: string;
@@ -30,6 +32,8 @@ export type NavItem = {
   somenteDono?: boolean;
   /** Só aparece pra quem está em ADMIN_EMAILS (dono do BubblePet). */
   somenteAdmin?: boolean;
+  /** Só aparece com o módulo fiscal liberado pelo admin. */
+  somenteFiscal?: boolean;
 };
 
 export type NavGrupo = { titulo: string | null; itens: NavItem[] };
@@ -58,6 +62,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
     itens: [
       { href: "/servicos", label: "Serviços", icon: Scissors },
       { href: "/estoque", label: "Estoque", icon: Package },
+      { href: "/vendas", label: "Vendas", icon: ShoppingBag },
     ],
   },
   {
@@ -65,6 +70,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
     itens: [
       { href: "/financeiro", label: "Financeiro", icon: Landmark },
       { href: "/caixa", label: "Caixa", icon: Banknote },
+      { href: "/fiscal", label: "Notas fiscais", icon: Receipt, somenteFiscal: true },
       { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
     ],
   },

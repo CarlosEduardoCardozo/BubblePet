@@ -25,6 +25,11 @@ export type Produto = {
   custo_centavos: number | null;
   preco_centavos: number | null;
   atualizado_em: string;
+  ncm?: string | null;
+  cfop?: string | null;
+  gtin?: string | null;
+  cest?: string | null;
+  icms_situacao?: string | null;
 };
 
 export function EstoqueView({ produtos, erro, iaDisponivel }: { produtos: Produto[]; erro: boolean; iaDisponivel: boolean }) {

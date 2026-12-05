@@ -23,6 +23,7 @@ export function NavLinks({
     itens: grupo.itens.filter((item) => {
       if (item.somenteDono) return menu.dono;
       if (item.somenteAdmin) return menu.admin;
+      if (item.somenteFiscal && !menu.fiscal) return false;
       const modulo = moduloDaRota(item.href);
       return !modulo || menu.modulos.includes(modulo);
     }),
