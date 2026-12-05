@@ -1,11 +1,34 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { PawPrint } from "lucide-react";
+import { ChevronDown, PawPrint } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { moduloDaRota } from "@/lib/permissoes";
 import { NAV_GRUPOS, type MenuAcesso } from "./nav-items";
+
+const CHAVE_GRUPOS = "bubblepet:menu-grupos";
+
+/** Lembra quais grupos recolhíveis o usuário deixou abertos/fechados. */
+function useGruposAbertos() {
+  const [estado, setEstado] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const salvo = localStorage.getItem(CHAVE_GRUPOS);
+      if (salvo) setEstado(JSON.parse(salvo));
+    } catch {}
+  }, []);
+  const alternar = (titulo: string, atual: boolean) =>
+    setEstado((prev) => {
+      const novo = { ...prev, [titulo]: !atual };
+      try {
+        localStorage.setItem(CHAVE_GRUPOS, JSON.stringify(novo));
+      } catch {}
+      return novo;
+    });
+  return { estado, alternar };
+}
 
 export function NavLinks({
   rail = false,
@@ -28,63 +51,95 @@ export function NavLinks({
       return !modulo || menu.modulos.includes(modulo);
     }),
   })).filter((grupo) => grupo.itens.length > 0);
+  const { estado, alternar } = useGruposAbertos();
+
+  // O item mais específico ganha (Financeiro x Financeiro › Cobranças online).
+  const ativo = (href: string) =>
+    pathname.startsWith(href) &&
+    !grupos.some((g) =>
+      g.itens.some((o) => o.href !== href && o.href.startsWith(href) && pathname.startsWith(o.href))
+    );
 
   return (
     <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {grupos.map((grupo, i) => (
-        <div key={grupo.titulo ?? "principal"} className="flex flex-col gap-0.5">
-          {i > 0 && (
-            <div className="relative mt-2 flex h-6 items-center px-4">
-              {grupo.titulo && (
-                <span
-                  className={cn(
-                    "text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70 transition-opacity duration-200",
-                    rail && "opacity-0 group-hover/rail:opacity-100"
-                  )}
-                >
-                  {grupo.titulo}
-                </span>
-              )}
-              {/* No trilho fechado o título some: fica só um traço separando os grupos. */}
-              {rail && (
-                <span className="absolute inset-x-3 top-1/2 h-px bg-border transition-opacity duration-200 group-hover/rail:opacity-0" />
-              )}
-            </div>
-          )}
-          {grupo.itens.map(({ href, label, icon: Icon }) => {
-            // O item mais específico ganha (Financeiro x Financeiro › Cobranças online).
-            const active =
-              pathname.startsWith(href) &&
-              !grupos.some((g) =>
-                g.itens.some((o) => o.href !== href && o.href.startsWith(href) && pathname.startsWith(o.href))
-              );
-            return (
-              <Link
-                key={href}
-                href={href}
-                onClick={onNavigate}
-                aria-label={label}
-                className={cn(
-                  "flex h-10 items-center gap-3 overflow-hidden rounded-full px-[16px] text-sm font-semibold whitespace-nowrap transition-all duration-200",
-                  active
-                    ? "bg-brand"
-                    : "text-muted-foreground hover:bg-white/80 hover:text-foreground"
+      {grupos.map((grupo, i) => {
+        const temAtivo = grupo.itens.some((item) => ativo(item.href));
+        // Fechado por padrão; abre sozinho se a página atual estiver dentro dele.
+        const aberto = !grupo.recolhivel || (estado[grupo.titulo ?? ""] ?? temAtivo);
+        const tituloCls = cn(
+          "text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70 transition-opacity duration-200",
+          rail && "opacity-0 group-hover/rail:opacity-100"
+        );
+        return (
+          <div key={grupo.titulo ?? "principal"} className="flex flex-col gap-0.5">
+            {i > 0 && (
+              <div className="relative mt-2 flex h-6 items-center px-4">
+                {grupo.titulo &&
+                  (grupo.recolhivel ? (
+                    <button
+                      type="button"
+                      onClick={() => alternar(grupo.titulo!, aberto)}
+                      aria-expanded={aberto}
+                      className={cn(
+                        tituloCls,
+                        "-mx-2 flex flex-1 items-center justify-between rounded-full px-2 py-0.5 hover:text-foreground"
+                      )}
+                    >
+                      {grupo.titulo}
+                      <ChevronDown
+                        size={14}
+                        strokeWidth={2.4}
+                        className={cn("transition-transform duration-200", !aberto && "-rotate-90")}
+                      />
+                    </button>
+                  ) : (
+                    <span className={tituloCls}>{grupo.titulo}</span>
+                  ))}
+                {/* No trilho fechado o título some: fica só um traço separando os grupos. */}
+                {rail && (
+                  <span className="pointer-events-none absolute inset-x-3 top-1/2 h-px bg-border transition-opacity duration-200 group-hover/rail:opacity-0" />
                 )}
-              >
-                <Icon size={20} className="shrink-0" strokeWidth={active ? 2.2 : 1.9} />
-                <span
-                  className={cn(
-                    "transition-opacity duration-200",
-                    rail && "opacity-0 group-hover/rail:opacity-100"
-                  )}
-                >
-                  {label}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      ))}
+              </div>
+            )}
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-200",
+                aberto ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+              )}
+            >
+              <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden" inert={!aberto}>
+                {grupo.itens.map(({ href, label, icon: Icon }) => {
+                  const active = ativo(href);
+                  return (
+                    <Link
+                      key={href}
+                      href={href}
+                      onClick={onNavigate}
+                      aria-label={label}
+                      className={cn(
+                        "flex h-10 shrink-0 items-center gap-3 overflow-hidden rounded-full px-[16px] text-sm font-semibold whitespace-nowrap transition-all duration-200",
+                        active
+                          ? "bg-brand"
+                          : "text-muted-foreground hover:bg-white/80 hover:text-foreground"
+                      )}
+                    >
+                      <Icon size={20} className="shrink-0" strokeWidth={active ? 2.2 : 1.9} />
+                      <span
+                        className={cn(
+                          "transition-opacity duration-200",
+                          rail && "opacity-0 group-hover/rail:opacity-100"
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </nav>
   );
 }
