@@ -211,12 +211,14 @@ async function totalEstornado(
   p: PagamentoAsaas & { refunds?: Reembolso[] | null },
   conexao: ConexaoAsaas | null
 ): Promise<number | null> {
-  let lista = p.refunds ?? null;
-  if (!lista && conexao) {
-    lista = (await asaas<{ data: Reembolso[] }>(conexao, "GET", `/payments/${p.id}/refunds`)).data;
-  }
-  if (!lista) return null;
-  return lista.filter((r) => r.status === "DONE").reduce((s, r) => s + centavos(r.value), 0);
+  const soma = (lista: Reembolso[]) =>
+    lista.filter((r) => r.status === "DONE").reduce((s, r) => s + centavos(r.value), 0);
+  const doEvento = p.refunds ? soma(p.refunds) : null;
+  // O evento pode vir sem a lista, com ela vazia ou com o reembolso ainda em
+  // andamento: aí confere direto no Asaas (não vem outro evento depois).
+  if (doEvento && doEvento > 0) return doEvento;
+  if (!conexao) return doEvento;
+  return soma((await asaas<{ data: Reembolso[] }>(conexao, "GET", `/payments/${p.id}/refunds`)).data ?? []);
 }
 
 /**

@@ -289,8 +289,9 @@ export async function cancelarCobranca(conta: ContaAsaas, cobrancaId: string): P
  */
 export async function liberarCobrancasAbertas(
   petshopId: string,
-  alvo: { fechamentoId: string } | { agendamentoId: string }
+  alvo: { fechamentoId: string } | { agendamentoId: string } | { agendamentoIds: string[] }
 ): Promise<{ error: string } | null> {
+  if ("agendamentoIds" in alvo && alvo.agendamentoIds.length === 0) return null;
   const admin = createAdminClient();
   let consulta = admin
     .from("cobrancas")
@@ -298,7 +299,11 @@ export async function liberarCobrancasAbertas(
     .eq("petshop_id", petshopId)
     .in("status", ["pendente", "vencido"]);
   consulta =
-    "fechamentoId" in alvo ? consulta.eq("fechamento_id", alvo.fechamentoId) : consulta.eq("agendamento_id", alvo.agendamentoId);
+    "fechamentoId" in alvo
+      ? consulta.eq("fechamento_id", alvo.fechamentoId)
+      : "agendamentoIds" in alvo
+        ? consulta.in("agendamento_id", alvo.agendamentoIds)
+        : consulta.eq("agendamento_id", alvo.agendamentoId);
   const { data: abertas } = await consulta;
   if (!abertas?.length) return null;
 
@@ -318,7 +323,9 @@ export async function liberarCobrancasAbertas(
           error:
             "fechamentoId" in alvo
               ? "O tutor já pagou esse extrato pelo Asaas. O status foi atualizado; não precisa receber de novo."
-              : "O tutor já pagou esse atendimento pelo Asaas. O status foi atualizado; não precisa receber de novo.",
+              : "agendamentoIds" in alvo
+                ? "Um atendimento deste extrato acabou de ser pago pelo Asaas. Atualize o fechamento antes de enviar."
+                : "O tutor já pagou esse atendimento pelo Asaas. O status foi atualizado; não precisa receber de novo.",
         };
       }
     }

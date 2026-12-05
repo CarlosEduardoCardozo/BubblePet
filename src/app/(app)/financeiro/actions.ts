@@ -17,6 +17,7 @@ import { hojeISO } from "@/lib/lancamentos";
 import { formatCentavos } from "@/lib/currency";
 import { apagarEntradaDoExtrato, lancarEntrada, reabrirExtrato } from "@/lib/lancamentos-entrada";
 import { contaDoPetshop, criarCobranca, liberarCobrancasAbertas, type CobrancaCriada } from "@/lib/asaas/conta";
+import { ErroAsaas } from "@/lib/asaas/api";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -224,6 +225,15 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
     if (!tutor) continue;
     try {
       const itens = f.itens as ItemFechamento[];
+      // Atendimento do extrato com "Cobrar online" em aberto: aquele link sai
+      // do Asaas, senão o tutor recebe duas cobranças do mesmo banho.
+      const avulsos = await liberarCobrancasAbertas(petshopId, {
+        agendamentoIds: [...new Set(itens.map((i) => i.agendamentoId).filter((x): x is string => !!x))],
+      });
+      if (avulsos) {
+        resultado.falhas.push({ tutorNome: tutor.nome, erro: avulsos.error });
+        continue;
+      }
       let cobranca: CobrancaCriada | null = null;
       if (contaAsaas && f.status !== "pago" && f.total_centavos >= 500) {
         try {
@@ -235,6 +245,11 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
             fechamentoId: f.id,
           });
         } catch (e) {
+          // Acabou de ser pago pelo Asaas: não manda cobrança de algo já pago.
+          if (e instanceof ErroAsaas && e.status === 409) {
+            resultado.falhas.push({ tutorNome: tutor.nome, erro: e.message });
+            continue;
+          }
           (resultado.semAsaas ??= []).push({
             tutorNome: tutor.nome,
             motivo: e instanceof Error ? e.message : "Falha no Asaas.",

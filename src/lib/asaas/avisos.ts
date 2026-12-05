@@ -110,8 +110,9 @@ export async function executarAvisosAsaas(agora: DateTime = DateTime.now().setZo
         }),
       });
       if (!r.ok) {
-        // Falhou o envio: libera pra tentar de novo na próxima rodada.
-        await admin.from("cobrancas").update({ aviso_enviado_em: null }).eq("id", c.id);
+        // WhatsApp do petshop desconectado já é filtrado antes: aqui a falha é
+        // quase sempre do número. Não tenta de novo a cada rodada; o erro fica
+        // registrado no histórico de mensagens.
         resumo.erros++;
         continue;
       }
