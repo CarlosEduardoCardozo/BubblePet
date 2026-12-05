@@ -118,7 +118,7 @@ export default async function DashboardPage({
       .gte("inicio", inicioHoje.toUTC().toISO()!)
       .lt("inicio", fimHoje.toUTC().toISO()!)
       .order("inicio"),
-    carregarBaseFechamento(supabase, petshopId, competencia),
+    carregarBaseFechamento(supabase, petshopId, competencia, { comTutores: false }),
     supabase.from("fechamentos").select("total_centavos").eq("status", "aberto"),
     supabase
       .from("assinaturas")

@@ -11,10 +11,21 @@ import { lerEtapa, type Etapa } from "@/lib/painel-dia";
 import { cartaoDoTutor } from "@/lib/fidelidade-carregar";
 import { frasePrograma } from "@/lib/fidelidade";
 import { lerLevaTraz, temEntrega } from "@/lib/leva-traz";
+import { carregarPainelDoDia, type DadosPainel } from "./carregar";
 
 type Um<T> = T | T[] | null | undefined;
 function um<T>(v: Um<T>): T | undefined {
   return Array.isArray(v) ? v[0] : (v ?? undefined);
+}
+
+/**
+ * Atualização automática do painel: só os cartões do dia, sem recarregar a
+ * página inteira (menu, perfil, vídeos de ajuda...).
+ */
+export async function atualizarPainelDoDia(): Promise<DadosPainel | { error: string }> {
+  const bloqueio = await semPermissao("agenda");
+  if (bloqueio) return bloqueio;
+  return carregarPainelDoDia(await createClient());
 }
 
 export type ResultadoEtapa =

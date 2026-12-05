@@ -3,7 +3,7 @@ import "server-only";
 import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { competenciaDe, intervaloCompetencia, totalizar, ZONE, type FechamentoTutor } from "@/lib/fechamento/calcular";
-import { carregarBaseFechamento } from "@/lib/fechamento/carregar";
+import { carregarBaseFechamento, carregarTutores } from "@/lib/fechamento/carregar";
 import { carregarRetornos } from "@/lib/retorno/carregar";
 
 export const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -75,8 +75,10 @@ export async function carregarRelatorioAvancado(
     return count ?? 0;
   };
 
-  const [bases, faltas, cancelados, retornos] = await Promise.all([
-    Promise.all(competencias.map((c) => carregarBaseFechamento(supabase, petshopId, c))),
+  // A lista de clientes é a mesma em todos os meses: lê uma vez só.
+  const [bases, tutores, faltas, cancelados, retornos] = await Promise.all([
+    Promise.all(competencias.map((c) => carregarBaseFechamento(supabase, petshopId, c, { comTutores: false }))),
+    carregarTutores(supabase, petshopId),
     Promise.all(competencias.map((c) => contarStatus(c, "faltou"))),
     Promise.all(competencias.map((c) => contarStatus(c, "cancelado"))),
     carregarRetornos(supabase, petshopId).catch(() => null),
@@ -118,7 +120,7 @@ export async function carregarRelatorioAvancado(
 
   for (const i of indices) {
     for (const f of bases[i].fechamentos) {
-      const nome = bases[i].tutores.get(f.tutorId)?.nome ?? "Cliente";
+      const nome = tutores.get(f.tutorId)?.nome ?? "Cliente";
       const acumulado = porTutor.get(f.tutorId) ?? { nome, movimentoCentavos: 0, atendimentos: 0 };
       acumulado.movimentoCentavos += f.totalCentavos;
       for (const item of f.itens) {

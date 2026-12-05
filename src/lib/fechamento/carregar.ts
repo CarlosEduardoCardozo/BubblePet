@@ -111,7 +111,7 @@ async function carregarAssinaturasAtivas(
   return ativas;
 }
 
-async function carregarTutores(supabase: SupabaseClient, petshopId: string) {
+export async function carregarTutores(supabase: SupabaseClient, petshopId: string) {
   const { data } = await todasAsLinhas((de, ate) =>
     supabase.from("tutores").select("id, nome, telefone").eq("petshop_id", petshopId).order("id").range(de, ate)
   );
@@ -126,7 +126,10 @@ async function carregarTutores(supabase: SupabaseClient, petshopId: string) {
 export async function carregarBaseFechamento(
   supabase: SupabaseClient,
   petshopId: string,
-  competencia: string
+  competencia: string,
+  // Sem a lista de clientes (nomes e telefones): o Início e o Financeiro só
+  // precisam dos totais, e os relatórios de vários meses leem a lista uma vez.
+  opts: { comTutores?: boolean } = {}
 ): Promise<{
   fechamentos: FechamentoTutor[];
   tutores: Map<string, { nome: string; telefone: string }>;
@@ -150,7 +153,9 @@ export async function carregarBaseFechamento(
     ),
     // Só os planos que já existiam naquele mês: meses antigos não herdam planos novos.
     carregarAssinaturasAtivas(supabase, petshopId, DateTime.fromISO(competencia, { zone: ZONE }).endOf("month").toISODate()!),
-    carregarTutores(supabase, petshopId),
+    opts.comTutores === false
+      ? Promise.resolve(new Map<string, { nome: string; telefone: string }>())
+      : carregarTutores(supabase, petshopId),
   ]);
 
   return {
