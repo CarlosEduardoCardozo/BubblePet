@@ -145,6 +145,9 @@ async function registrarPagamento(c: Cobranca, p: PagamentoAsaas, recebido: bool
       .update({
         status: "pago",
         pago_em: agora,
+        // O valor que o Asaas cobrou de fato (pode diferir do daqui se o preço
+        // mudou depois que a cobrança venceu). O estorno parcial parte dele.
+        valor_centavos: bruto,
         valor_liquido_centavos: liquido,
         forma: p.billingType,
         atualizado_em: agora,

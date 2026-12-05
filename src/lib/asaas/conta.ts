@@ -418,13 +418,14 @@ export async function atualizarValorAssinaturaAsaas(petshopId: string, assinatur
   } catch (e) {
     return `O valor não foi atualizado no Asaas: ${e instanceof ErroAsaas ? e.message : "tente de novo."}`;
   }
-  // As mensalidades em aberto mudaram de valor lá; o Pix antigo não vale mais.
+  // O Asaas só muda as mensalidades pendentes (as vencidas ficam com o valor
+  // antigo lá); o Pix antigo delas não vale mais.
   await admin
     .from("cobrancas")
     .update({ valor_centavos: valor, pix_copia_cola: null, atualizado_em: new Date().toISOString() })
     .eq("petshop_id", petshopId)
     .eq("asaas_subscription_id", a.asaas_subscription_id)
-    .in("status", ["pendente", "vencido"]);
+    .eq("status", "pendente");
   return null;
 }
 
@@ -463,12 +464,18 @@ export async function consertarWebhook(petshopId: string): Promise<{ aviso?: str
 
   const admin = createAdminClient();
   const { data } = await admin.from("petshop_asaas").select("conta_email").eq("petshop_id", petshopId).maybeSingle();
+  // Token novo gravado antes de cadastrar: o primeiro aviso do webhook novo
+  // já chega com o token que o BubblePet conhece. O antigo não existe mais.
   const token = tokenAleatorio();
+  await admin
+    .from("petshop_asaas")
+    .update({ webhook_token: token, atualizado_em: new Date().toISOString() })
+    .eq("petshop_id", petshopId);
   const webhook = await registrarWebhook(conta, petshopId, token, data?.conta_email ?? "", null);
   if (!webhook.id) return { aviso: webhook.aviso };
   await admin
     .from("petshop_asaas")
-    .update({ webhook_id: webhook.id, webhook_token: token, atualizado_em: new Date().toISOString() })
+    .update({ webhook_id: webhook.id, atualizado_em: new Date().toISOString() })
     .eq("petshop_id", petshopId);
   return {};
 }
