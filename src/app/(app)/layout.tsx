@@ -11,6 +11,7 @@ import { situacaoDaConta } from "@/lib/teste";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ehAdmin } from "@/lib/admin";
 import { lerModulos, TODOS_MODULOS } from "@/lib/permissoes";
+import { perfilDoUsuario } from "@/lib/acesso";
 import { lerSuporte } from "@/lib/suporte";
 import { registrarUso } from "@/lib/uso";
 import { lerTutoriais } from "@/lib/tutoriais";
@@ -22,17 +23,25 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const supabase = await createClient();
+  // Conferido pela assinatura do token, sem ir ao banco.
   const user = await usuarioAtual(supabase);
 
   if (!user) {
     redirect("/login");
   }
 
-  const { data: perfil } = await supabase
-    .from("perfis")
-    .select("nome, petshop_id, role, permissoes, ativo, ultimo_uso_em, petshops(nome, whatsapp_status, plano_status, teste_ate, onboarding)")
-    .eq("id", user.id)
-    .single();
+  // Perfil, vídeos de ajuda e sessão de suporte saem juntos, em vez de um
+  // esperando o outro. O perfil é a mesma leitura que as páginas usam.
+  const [lido, { data: tutoriaisRows }, suporte] = await Promise.all([
+    perfilDoUsuario(),
+    // Vídeos de ajuda (globais). Sem a tabela ou com erro, o painel segue sem eles.
+    supabase
+      .from("tutoriais")
+      .select("id, topico, titulo, descricao, video_url, duracao, ordem")
+      .eq("ativo", true),
+    lerSuporte(user.id),
+  ]);
+  const perfil = lido?.perfil ?? null;
 
   if (perfil && !perfil.ativo) redirect("/suspenso");
 
@@ -57,14 +66,7 @@ export default async function AppLayout({
     if (status?.status === "congelado") redirect("/suspenso");
   }
 
-  // Vídeos de ajuda (globais). Sem a tabela ou com erro, o painel segue sem eles.
-  const { data: tutoriaisRows } = await supabase
-    .from("tutoriais")
-    .select("id, topico, titulo, descricao, video_url, duracao, ordem")
-    .eq("ativo", true);
   const tutoriais = lerTutoriais(tutoriaisRows ?? []);
-
-  const suporte = await lerSuporte(user.id);
   // Teste e tolerância acabaram: bloqueia até assinar (o admin em modo suporte passa).
   if (situacao.tipo === "expirado" && !suporte && !ehAdmin(user.email)) redirect("/assinar");
   const dono = perfil?.role === "dono";

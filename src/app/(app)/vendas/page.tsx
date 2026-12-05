@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { VendasView, type ProdutoVenda, type VendaLista, type NotaResumo } from "./VendasView";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 export const metadata = { title: "Vendas · BubblePet" };
 
@@ -16,7 +17,10 @@ export default async function VendasPage() {
       .select("id, nome, marca, conteudo, quantidade, unidade, preco_centavos, ncm")
       .eq("ativo", true)
       .order("nome"),
-    supabase.from("tutores").select("id, nome, cpf, telefone").eq("ativo", true).order("nome").limit(2000),
+    // O banco corta em 1000 mesmo com .limit maior: lê em páginas.
+    todasAsLinhas((de, ate) =>
+      supabase.from("tutores").select("id, nome, cpf, telefone").eq("ativo", true).order("nome").order("id").range(de, ate)
+    ),
     supabase.from("metodos_pagamento").select("id, descricao, tipo, max_parcelas").eq("ativo", true).order("descricao"),
     supabase
       .from("vendas")

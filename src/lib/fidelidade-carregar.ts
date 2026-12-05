@@ -47,6 +47,7 @@ export async function carregarCartoes(
       .eq("petshop_id", petshopId)
       .or(`inicio.gte.${config.contar_desde},fidelidade_resgate.eq.true`)
       .order("inicio")
+      .order("id")
       .range(de, de + PAGINA - 1);
     if (tutorId) q = q.eq("pets.tutor_id", tutorId);
     const { data, error } = await q;

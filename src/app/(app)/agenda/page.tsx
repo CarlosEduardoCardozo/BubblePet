@@ -1,31 +1,50 @@
+import { redirect } from "next/navigation";
 import { acessoAtual, pode } from "@/lib/acesso";
 import { lerMapa, type Rota } from "@/lib/rotas";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AgendaView } from "@/components/agenda/AgendaView";
 import { horarioDoPetshop } from "@/lib/agenda/slots";
-import { getCurrentPetshopId } from "@/lib/supabase/petshop";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 import { carregarAvisosConfig } from "@/lib/avisos";
 
 export default async function AgendaPage() {
   const supabase = await createClient();
-  const petshopId = await getCurrentPetshopId(supabase);
-  const avisos = await carregarAvisosConfig(supabase, petshopId);
-  // A conexão do Asaas só é lida pelo servidor (a chave fica lá).
-  const { data: asaas } = await createAdminClient()
-    .from("petshop_asaas")
-    .select("petshop_id")
-    .eq("petshop_id", petshopId)
-    .maybeSingle();
+  // O petshop vem do perfil já lido nesta requisição (layout e permissões
+  // usam a mesma leitura), sem uma ida a mais ao banco.
+  const acesso = await acessoAtual();
+  if (!acesso) redirect("/login");
+  const petshopId = acesso.petshopId;
 
-  const [{ data: pets }, { data: tutores }, { data: servicos }, { data: petshop }] = await Promise.all([
-    supabase
-      .from("pets")
-      .select("id, nome, porte, tutor_id, tutores!inner(nome, ativo)")
-      .eq("ativo", true)
-      .eq("tutores.ativo", true)
-      .order("nome"),
-    supabase.from("tutores").select("id, nome, telefone").eq("ativo", true).order("nome"),
+  // Tudo de uma vez: antes eram cinco rodadas, uma esperando a outra.
+  const [
+    avisos,
+    { data: asaas },
+    { data: pets },
+    { data: tutores },
+    { data: servicos },
+    { data: petshop },
+    { data: rotas },
+    { data: mapa },
+    { data: fiscal },
+  ] = await Promise.all([
+    carregarAvisosConfig(supabase, petshopId),
+    // A conexão do Asaas só é lida pelo servidor (a chave fica lá).
+    createAdminClient().from("petshop_asaas").select("petshop_id").eq("petshop_id", petshopId).maybeSingle(),
+    // Pets e clientes em páginas: o banco corta em 1000 sem avisar.
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("pets")
+        .select("id, nome, porte, tutor_id, tutores!inner(nome, ativo)")
+        .eq("ativo", true)
+        .eq("tutores.ativo", true)
+        .order("nome")
+        .order("id")
+        .range(de, ate)
+    ),
+    todasAsLinhas((de, ate) =>
+      supabase.from("tutores").select("id, nome, telefone").eq("ativo", true).order("nome").order("id").range(de, ate)
+    ),
     supabase
       .from("servicos")
       .select("id, nome, duracao_min, preco_centavos, preco_pequeno_centavos, preco_medio_centavos, preco_grande_centavos")
@@ -35,15 +54,12 @@ export default async function AgendaPage() {
       .from("petshops")
       .select("horario_abertura, horario_fechamento, dias_funcionamento, horario_semana, capacidade_por_horario, whatsapp_status")
       .single(),
+    supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
+    supabase.from("rota_bairros").select("bairro_chave, rota_id"),
+    supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle(),
   ]);
 
   const horario = horarioDoPetshop(petshop);
-  const [{ data: rotas }, { data: mapa }, acesso, { data: fiscal }] = await Promise.all([
-    supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
-    supabase.from("rota_bairros").select("bairro_chave, rota_id"),
-    acessoAtual(),
-    supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle(),
-  ]);
 
   return (
     <AgendaView

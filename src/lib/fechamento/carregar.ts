@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 import type { Adicional } from "@/lib/adicionais";
 import { doBanco } from "@/lib/servicos-extras";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 import {
   calcularFechamentos,
   intervaloCompetencia,
@@ -69,15 +70,17 @@ async function carregarAssinaturasAtivas(
   petshopId: string,
   ateData?: string
 ): Promise<AssinaturaAtiva[]> {
-  let query = supabase
-    .from("assinaturas")
-    .select(
-      "id, inicio, preco_centavos, asaas_subscription_id, asaas_desde, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
-    )
-    .eq("petshop_id", petshopId)
-    .eq("status", "ativa");
-  if (ateData) query = query.lte("inicio", ateData);
-  const { data } = await query;
+  const { data } = await todasAsLinhas((de, ate) => {
+    let query = supabase
+      .from("assinaturas")
+      .select(
+        "id, inicio, preco_centavos, asaas_subscription_id, asaas_desde, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
+      )
+      .eq("petshop_id", petshopId)
+      .eq("status", "ativa");
+    if (ateData) query = query.lte("inicio", ateData);
+    return query.order("id").range(de, ate);
+  });
 
   const ativas: AssinaturaAtiva[] = [];
   for (const row of data ?? []) {
@@ -110,7 +113,9 @@ async function carregarAssinaturasAtivas(
 }
 
 async function carregarTutores(supabase: SupabaseClient, petshopId: string) {
-  const { data } = await supabase.from("tutores").select("id, nome, telefone").eq("petshop_id", petshopId);
+  const { data } = await todasAsLinhas((de, ate) =>
+    supabase.from("tutores").select("id, nome, telefone").eq("petshop_id", petshopId).order("id").range(de, ate)
+  );
   return new Map((data ?? []).map((t) => [t.id, { nome: t.nome, telefone: t.telefone }]));
 }
 
@@ -132,13 +137,18 @@ export async function carregarBaseFechamento(
   const limite = fim < agora ? fim : agora;
 
   const [{ data: ags }, ativas, tutores] = await Promise.all([
-    supabase
-      .from("agendamentos")
-      .select(SELECT_AGENDAMENTO)
-      .eq("petshop_id", petshopId)
-      .in("status", [...STATUS_REALIZADO])
-      .gte("inicio", inicio)
-      .lt("inicio", limite),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("agendamentos")
+        .select(SELECT_AGENDAMENTO)
+        .eq("petshop_id", petshopId)
+        .in("status", [...STATUS_REALIZADO])
+        .gte("inicio", inicio)
+        .lt("inicio", limite)
+        .order("inicio")
+        .order("id")
+        .range(de, ate)
+    ),
     // Só os planos que já existiam naquele mês: meses antigos não herdam planos novos.
     carregarAssinaturasAtivas(supabase, petshopId, DateTime.fromISO(competencia, { zone: ZONE }).endOf("month").toISODate()!),
     carregarTutores(supabase, petshopId),
@@ -197,16 +207,22 @@ export async function carregarPendencias(
 ): Promise<{ pendencias: Pendencia[]; tutores: Map<string, { nome: string; telefone: string }> }> {
   const fimCompetencia = DateTime.fromISO(opts.competencia, { zone: ZONE }).endOf("month").toISODate()!;
 
-  let agsQuery = supabase
-    .from("agendamentos")
-    .select(SELECT_AGENDAMENTO)
-    .eq("petshop_id", petshopId)
-    .in("status", [...STATUS_REALIZADO])
-    .lt("inicio", opts.corte);
-  agsQuery =
-    opts.rascunhoIds.length > 0
-      ? agsQuery.or(`fechamento_id.is.null,fechamento_id.in.(${opts.rascunhoIds.join(",")})`)
-      : agsQuery.is("fechamento_id", null);
+  const agsQuery = todasAsLinhas((de, ate) => {
+    const q = supabase
+      .from("agendamentos")
+      .select(SELECT_AGENDAMENTO)
+      .eq("petshop_id", petshopId)
+      .in("status", [...STATUS_REALIZADO])
+      .lt("inicio", opts.corte);
+    return (
+      opts.rascunhoIds.length > 0
+        ? q.or(`fechamento_id.is.null,fechamento_id.in.(${opts.rascunhoIds.join(",")})`)
+        : q.is("fechamento_id", null)
+    )
+      .order("inicio")
+      .order("id")
+      .range(de, ate);
+  });
 
   const { fim: fimMes } = intervaloCompetencia(opts.competencia);
   // Extratos pagos a menos: o que faltou entra no próximo extrato do cliente,
@@ -236,13 +252,18 @@ export async function carregarPendencias(
       .eq("competencia", opts.competencia),
     // Atendimentos do plano que ainda vão acontecer neste mês: aparecem no
     // extrato com a data, como "agendado", sem valor.
-    supabase
-      .from("agendamentos")
-      .select(SELECT_AGENDAMENTO)
-      .eq("petshop_id", petshopId)
-      .in("status", ["agendado", "confirmado"])
-      .gte("inicio", opts.corte)
-      .lt("inicio", fimMes),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("agendamentos")
+        .select(SELECT_AGENDAMENTO)
+        .eq("petshop_id", petshopId)
+        .in("status", ["agendado", "confirmado"])
+        .gte("inicio", opts.corte)
+        .lt("inicio", fimMes)
+        .order("inicio")
+        .order("id")
+        .range(de, ate)
+    ),
     saldosQuery,
   ]);
 

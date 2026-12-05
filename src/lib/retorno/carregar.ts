@@ -11,6 +11,7 @@ import {
   type RetornoConfig,
   type Visita,
 } from "./calcular";
+import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 type Um<T> = T | T[] | null | undefined;
 function um<T>(v: Um<T>): T | undefined {
@@ -68,29 +69,47 @@ export async function carregarRetornos(
   const [config, petshop, petsRes, agRes, msgRes, assRes] = await Promise.all([
     carregarConfig(supabase, petshopId),
     supabase.from("petshops").select("nome, slug, whatsapp_status").eq("id", petshopId).single(),
-    supabase
-      .from("pets")
-      .select("id, nome, retorno_pausado, tutores!inner(id, nome, telefone, ativo)")
-      .eq("petshop_id", petshopId)
-      .eq("ativo", true)
-      .eq("tutores.ativo", true),
-    supabase
-      .from("agendamentos")
-      .select("pet_id, inicio, status, valor_centavos, criado_em, servicos(nome, preco_centavos)")
-      .eq("petshop_id", petshopId)
-      .gte("inicio", desde)
-      .order("inicio"),
-    supabase
-      .from("mensagens_agendadas")
-      .select("id, pet_id, tipo, status, origem, agendada_para, enviada_em, erro, criado_em")
-      .eq("petshop_id", petshopId)
-      .gte("criado_em", agora.minus({ days: 90 }).toUTC().toISO()!)
-      .order("criado_em", { ascending: false }),
-    supabase
-      .from("assinaturas")
-      .select("id, pet_id, planos(nome, creditos_mes, permite_acumular, ativo)")
-      .eq("petshop_id", petshopId)
-      .eq("status", "ativa"),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("pets")
+        .select("id, nome, retorno_pausado, tutores!inner(id, nome, telefone, ativo)")
+        .eq("petshop_id", petshopId)
+        .eq("ativo", true)
+        .eq("tutores.ativo", true)
+        .order("id")
+        .range(de, ate)
+    ),
+    // Uma conta movimentada passa de 1000 agendamentos no ano (com as séries
+    // que se repetem, bem mais): lê tudo, em páginas.
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("agendamentos")
+        .select("pet_id, inicio, status, valor_centavos, criado_em, servicos(nome, preco_centavos)")
+        .eq("petshop_id", petshopId)
+        .gte("inicio", desde)
+        .order("inicio")
+        .order("id")
+        .range(de, ate)
+    ),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("mensagens_agendadas")
+        .select("id, pet_id, tipo, status, origem, agendada_para, enviada_em, erro, criado_em")
+        .eq("petshop_id", petshopId)
+        .gte("criado_em", agora.minus({ days: 90 }).toUTC().toISO()!)
+        .order("criado_em", { ascending: false })
+        .order("id")
+        .range(de, ate)
+    ),
+    todasAsLinhas((de, ate) =>
+      supabase
+        .from("assinaturas")
+        .select("id, pet_id, planos(nome, creditos_mes, permite_acumular, ativo)")
+        .eq("petshop_id", petshopId)
+        .eq("status", "ativa")
+        .order("id")
+        .range(de, ate)
+    ),
   ]);
 
   const pets: PetBase[] = [];
