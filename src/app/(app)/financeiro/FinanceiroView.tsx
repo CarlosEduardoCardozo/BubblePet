@@ -52,6 +52,7 @@ import {
 } from "./actions";
 import { PagamentoExtratoDialog, type ExtratoAPagar } from "./PagamentoExtratoDialog";
 import type { MetodoPagamento } from "@/lib/pagamentos";
+import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
 const ZONE = "America/Sao_Paulo";
 const LOTE = 25;
@@ -164,6 +165,8 @@ export function FinanceiroView({
   metodos: MetodoPagamento[];
 }) {
   const router = useRouter();
+  // Pagou pelo Asaas: a tela acompanha sem precisar de F5.
+  useAtualizarAoPagar();
   const [isPending, startTransition] = useTransition();
   const [pagando, setPagando] = useState<ExtratoAPagar | null>(null);
   const [enviando, setEnviando] = useState<{ feitos: number; total: number } | null>(null);

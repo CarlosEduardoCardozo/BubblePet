@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import QRCode from "qrcode";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
-import { Copy, ExternalLink, Send, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, Send, XCircle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -21,8 +21,13 @@ import { formatCentavos } from "@/lib/currency";
 import {
   cancelarCobrancaAsaas,
   cobrarAgendamentoAsaas,
+  consultarCobrancaAsaas,
   enviarCobrancaWhatsapp,
 } from "@/app/(app)/asaas-actions";
+
+/** De quanto em quanto tempo a janela confere se já pagou (e a cada quantas vezes pergunta ao Asaas). */
+const INTERVALO_MS = 4000;
+const PERGUNTAR_AO_ASAAS_A_CADA = 3;
 
 type Cobranca = {
   id: string;
@@ -45,7 +50,8 @@ async function copiar(texto: string, rotulo: string) {
 /**
  * Cobrança online do atendimento pelo Asaas: o tutor paga por Pix, boleto
  * ou cartão. Quando o webhook avisa que pagou, o agendamento vira recebido
- * e o valor entra no Caixa.
+ * e o valor entra no Caixa. Enquanto a janela está aberta, ela acompanha o
+ * pagamento e mostra "Pago" sozinha.
  */
 export function CobrancaAsaasDialog({
   agendamentoId,
@@ -118,6 +124,41 @@ export function CobrancaAsaasDialog({
     };
   }, [cobranca?.pixCopiaCola]);
 
+  // Acompanha o pagamento enquanto a janela está aberta com a cobrança em aberto.
+  const acompanhando = open && !!cobranca && (cobranca.status === "pendente" || cobranca.status === "vencido");
+  const cobrancaId = cobranca?.id;
+  const avisos = useRef({ tutorNome, onChanged });
+  useEffect(() => {
+    avisos.current = { tutorNome, onChanged };
+  });
+  useEffect(() => {
+    if (!acompanhando || !cobrancaId) return;
+    let vez = 0;
+    let consultando = false;
+    const timer = setInterval(async () => {
+      if (consultando || document.visibilityState !== "visible") return;
+      consultando = true;
+      vez += 1;
+      try {
+        const r = await consultarCobrancaAsaas(cobrancaId, vez % PERGUNTAR_AO_ASAAS_A_CADA === 0);
+        if (!("status" in r)) return;
+        if (r.status === "pago") {
+          setCobranca((c) => (c && c.id === cobrancaId ? { ...c, status: "pago" } : c));
+          toast.success(`Pagamento de ${avisos.current.tutorNome} recebido.`);
+          avisos.current.onChanged();
+        } else if (r.status === "cancelado" || r.status === "estornado") {
+          setCobranca((c) => (c && c.id === cobrancaId ? null : c));
+          avisos.current.onChanged();
+        } else {
+          setCobranca((c) => (c && c.id === cobrancaId && c.status !== r.status ? { ...c, status: r.status } : c));
+        }
+      } finally {
+        consultando = false;
+      }
+    }, INTERVALO_MS);
+    return () => clearInterval(timer);
+  }, [acompanhando, cobrancaId]);
+
   function fechar(next: boolean) {
     if (!next) {
       setErro(null);
@@ -173,7 +214,8 @@ export function CobrancaAsaasDialog({
     });
   }
 
-  const valorDesatualizado = !!cobranca && cobranca.valorCentavos !== totalCentavos;
+  const pago = cobranca?.status === "pago";
+  const valorDesatualizado = !!cobranca && !pago && cobranca.valorCentavos !== totalCentavos;
 
   return (
     <Dialog open={open} onOpenChange={fechar}>
@@ -210,6 +252,15 @@ export function CobrancaAsaasDialog({
               </p>
             )}
           </div>
+        ) : pago ? (
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <CheckCircle2 size={56} className="text-emerald-600" />
+            <span className="text-lg font-semibold">Pago!</span>
+            <span className="text-sm text-muted-foreground">
+              {formatCentavos(cobranca.valorCentavos)} recebidos pelo Asaas. O atendimento já está como recebido e o
+              valor entrou no Caixa.
+            </span>
+          </div>
         ) : (
           <div className="flex flex-col gap-3">
             {valorDesatualizado && (
@@ -244,11 +295,20 @@ export function CobrancaAsaasDialog({
               {cobranca.status === "vencido" ? "Vencida em " : "Vence em "}
               {cobranca.vencimento ? DateTime.fromISO(cobranca.vencimento).toFormat("dd/LL/yyyy") : "—"}.
             </p>
+            <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
+                <span className="relative inline-flex size-2 rounded-full bg-primary" />
+              </span>
+              Aguardando o pagamento. Esta janela atualiza sozinha.
+            </p>
           </div>
         )}
 
         <DialogFooter className="flex-col gap-2 sm:flex-row">
-          {cobranca ? (
+          {pago ? (
+            <Button onClick={() => fechar(false)}>Fechar</Button>
+          ) : cobranca ? (
             <>
               <Button
                 variant="ghost"

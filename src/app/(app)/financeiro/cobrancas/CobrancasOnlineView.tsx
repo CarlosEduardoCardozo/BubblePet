@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { formatCentavos, parseCentavos } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 import { criarLinkPagamento, desativarLinkPagamento, sincronizarCobrancasAsaas } from "@/app/(app)/asaas-actions";
+import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
 export type LinkLinha = {
   id: string;
@@ -79,6 +80,8 @@ export function CobrancasOnlineView({
   cobrancas: CobrancaLinha[];
 }) {
   const [isPending, startTransition] = useTransition();
+  // Pagou pelo Asaas: a tela acompanha sem precisar de F5.
+  useAtualizarAoPagar();
   const [criando, setCriando] = useState(false);
   const [nome, setNome] = useState("");
   const [valor, setValor] = useState("");

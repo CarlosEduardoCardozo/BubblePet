@@ -267,17 +267,18 @@ function eventoDoStatus(p: PagamentoAsaas & { deleted?: boolean }): string | nul
  * chegado. Serve quando o webhook falhou ou ainda não aponta pra cá.
  */
 export async function sincronizarCobrancas(
-  conta: ConexaoAsaas & { petshopId: string }
+  conta: ConexaoAsaas & { petshopId: string },
+  opcoes: { cobrancaId?: string } = {}
 ): Promise<{ verificadas: number; atualizadas: number }> {
   const admin = createAdminClient();
-  const { data: abertas } = await admin
+  let consulta = admin
     .from("cobrancas")
     .select("id, asaas_payment_id, status")
     .eq("petshop_id", conta.petshopId)
     .eq("ambiente", conta.ambiente)
-    .in("status", ["pendente", "vencido"])
-    .order("criado_em", { ascending: false })
-    .limit(50);
+    .in("status", ["pendente", "vencido"]);
+  if (opcoes.cobrancaId) consulta = consulta.eq("id", opcoes.cobrancaId);
+  const { data: abertas } = await consulta.order("criado_em", { ascending: false }).limit(50);
 
   let atualizadas = 0;
   for (const c of abertas ?? []) {

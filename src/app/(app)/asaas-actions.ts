@@ -419,6 +419,42 @@ export async function sincronizarCobrancasAsaas(): Promise<
   }
 }
 
+export type StatusCobranca = "pendente" | "pago" | "vencido" | "cancelado" | "estornado";
+
+/**
+ * Status de uma cobrança, para a tela acompanhar o pagamento ao vivo. Com
+ * `perguntarAoAsaas`, se aqui ainda estiver em aberto, confere direto no
+ * Asaas (cobre o webhook atrasado ou fora do ar).
+ */
+export async function consultarCobrancaAsaas(
+  cobrancaId: string,
+  perguntarAoAsaas = false
+): Promise<{ error: string } | { status: StatusCobranca }> {
+  const { supabase, petshopId } = await petshopAtual();
+  const ler = async () =>
+    (await supabase.from("cobrancas").select("status").eq("id", cobrancaId).maybeSingle()).data?.status as
+      | StatusCobranca
+      | undefined;
+  const antes = await ler();
+  if (!antes) return { error: "Cobrança não encontrada." };
+  if (!perguntarAoAsaas || (antes !== "pendente" && antes !== "vencido")) return { status: antes };
+
+  const conta = await contaDoPetshop(petshopId);
+  if (!conta) return { status: antes };
+  try {
+    const { atualizadas } = await sincronizarCobrancas(conta, { cobrancaId });
+    if (atualizadas === 0) return { status: antes };
+  } catch {
+    // Asaas fora do ar: na próxima consulta tenta de novo.
+    return { status: antes };
+  }
+  revalidatePath("/financeiro");
+  revalidatePath("/financeiro/cobrancas");
+  revalidatePath("/caixa");
+  revalidatePath("/agenda");
+  return { status: (await ler()) ?? antes };
+}
+
 // ---------------------------------------------------------------------------
 // Links de pagamento
 // ---------------------------------------------------------------------------
