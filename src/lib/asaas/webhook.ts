@@ -15,6 +15,7 @@ export type EventoAsaas = {
 
 type Cobranca = {
   id: string;
+  asaas_payment_id: string;
   petshop_id: string;
   origem: "extrato" | "agendamento" | "assinatura" | "link";
   tutor_id: string | null;
@@ -24,10 +25,11 @@ type Cobranca = {
   status: string;
   descricao: string | null;
   valor_centavos: number;
+  valor_estornado_centavos: number;
 };
 
 const COLUNAS =
-  "id, petshop_id, origem, tutor_id, fechamento_id, agendamento_id, assinatura_id, status, descricao, valor_centavos";
+  "id, asaas_payment_id, petshop_id, origem, tutor_id, fechamento_id, agendamento_id, assinatura_id, status, descricao, valor_centavos, valor_estornado_centavos";
 
 const PAGO = new Set(["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"]);
 const ESTORNO = new Set(["PAYMENT_REFUNDED", "PAYMENT_RECEIVED_IN_CASH_UNDONE"]);
@@ -202,7 +204,54 @@ async function registrarEstorno(c: Cobranca): Promise<void> {
   }
 }
 
-export async function processarEvento(petshopId: string, ambiente: string, evento: EventoAsaas): Promise<void> {
+type Reembolso = { status?: string; value?: number };
+
+/** Quanto já voltou pro tutor: soma dos reembolsos concluídos. */
+async function totalEstornado(
+  p: PagamentoAsaas & { refunds?: Reembolso[] | null },
+  conexao: ConexaoAsaas | null
+): Promise<number | null> {
+  let lista = p.refunds ?? null;
+  if (!lista && conexao) {
+    lista = (await asaas<{ data: Reembolso[] }>(conexao, "GET", `/payments/${p.id}/refunds`)).data;
+  }
+  if (!lista) return null;
+  return lista.filter((r) => r.status === "DONE").reduce((s, r) => s + centavos(r.value), 0);
+}
+
+/**
+ * Estorno parcial: a cobrança continua paga, mas a entrada no caixa diminui
+ * no que voltou pro tutor. Recalcula a partir do valor original, então
+ * receber o mesmo evento de novo não desconta duas vezes.
+ */
+async function registrarEstornoParcial(c: Cobranca, estornado: number): Promise<void> {
+  if (estornado <= 0) return;
+  if (estornado >= c.valor_centavos) {
+    await registrarEstorno(c);
+    return;
+  }
+  const admin = createAdminClient();
+  await admin
+    .from("cobrancas")
+    .update({ valor_estornado_centavos: estornado, atualizado_em: new Date().toISOString() })
+    .eq("id", c.id);
+  const { data: entradas } = await admin.from("lancamentos").select("id, taxa_centavos").eq("cobranca_id", c.id);
+  const bruto = c.valor_centavos - estornado;
+  for (const e of entradas ?? []) {
+    await admin
+      .from("lancamentos")
+      .update({ valor_bruto_centavos: bruto, taxa_centavos: Math.min(e.taxa_centavos, bruto) })
+      .eq("id", e.id);
+  }
+}
+
+export async function processarEvento(
+  petshopId: string,
+  ambiente: string,
+  evento: EventoAsaas,
+  /** Conta do petshop, para consultar o que o evento não traz (reembolsos). */
+  conexao: ConexaoAsaas | null = null
+): Promise<void> {
   const p = evento.payment;
   if (!p?.id) return;
   const admin = createAdminClient();
@@ -222,6 +271,11 @@ export async function processarEvento(petshopId: string, ambiente: string, event
     await registrarPagamento(cobranca, p, evento.event === "PAYMENT_RECEIVED");
   } else if (ESTORNO.has(evento.event)) {
     if (cobranca.status === "pago") await registrarEstorno(cobranca);
+  } else if (evento.event === "PAYMENT_PARTIALLY_REFUNDED") {
+    if (cobranca.status === "pago") {
+      const estornado = await totalEstornado(p, conexao);
+      if (estornado != null) await registrarEstornoParcial(cobranca, estornado);
+    }
   } else if (evento.event === "PAYMENT_OVERDUE") {
     await admin
       .from("cobrancas")
@@ -295,8 +349,56 @@ export async function sincronizarCobrancas(
     const evento = eventoDoStatus(p);
     if (!evento) continue;
     if (evento === "PAYMENT_OVERDUE" && c.status === "vencido") continue;
-    await processarEvento(conta.petshopId, conta.ambiente, { id: `sync:${c.id}:${evento}`, event: evento, payment: p });
+    await processarEvento(conta.petshopId, conta.ambiente, { id: `sync:${c.id}:${evento}`, event: evento, payment: p }, conta);
     atualizadas += 1;
   }
   return { verificadas: abertas?.length ?? 0, atualizadas };
+}
+
+/**
+ * Tira do ar uma cobrança em aberto (pendente ou vencida). Antes confere no
+ * Asaas: se o tutor já pagou e o aviso ainda não tinha chegado, registra o
+ * pagamento em vez de cancelar e devolve "paga" (quem chamou não deve
+ * receber de novo).
+ */
+export async function encerrarCobrancaAberta(
+  conta: ConexaoAsaas & { petshopId: string },
+  cobrancaId: string
+): Promise<"cancelada" | "paga" | "nada"> {
+  const admin = createAdminClient();
+  const { data: c } = await admin
+    .from("cobrancas")
+    .select("id, asaas_payment_id, status, ambiente")
+    .eq("id", cobrancaId)
+    .eq("petshop_id", conta.petshopId)
+    .maybeSingle();
+  if (!c || (c.status !== "pendente" && c.status !== "vencido")) return "nada";
+
+  if (c.ambiente === conta.ambiente) {
+    let p: (PagamentoAsaas & { deleted?: boolean }) | null = null;
+    try {
+      p = await asaas<PagamentoAsaas & { deleted?: boolean }>(conta, "GET", `/payments/${c.asaas_payment_id}`);
+    } catch (e) {
+      if (!(e instanceof ErroAsaas) || e.status !== 404) throw e;
+    }
+    const evento = p ? eventoDoStatus(p) : null;
+    if (p && (evento === "PAYMENT_RECEIVED" || evento === "PAYMENT_CONFIRMED")) {
+      await processarEvento(conta.petshopId, conta.ambiente, { id: `encerrar:${c.id}`, event: evento, payment: p }, conta);
+      return "paga";
+    }
+    if (p && !p.deleted) {
+      try {
+        await asaas(conta, "DELETE", `/payments/${c.asaas_payment_id}`);
+      } catch (e) {
+        if (!(e instanceof ErroAsaas) || e.status !== 404) throw e;
+      }
+    }
+  }
+  // Outra conta/ambiente: não dá pra mexer lá; aqui sai da lista de abertas.
+  await admin
+    .from("cobrancas")
+    .update({ status: "cancelado", atualizado_em: new Date().toISOString() })
+    .eq("id", c.id)
+    .in("status", ["pendente", "vencido"]);
+  return "cancelada";
 }

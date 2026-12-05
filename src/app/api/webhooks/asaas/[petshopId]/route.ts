@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarEvento, type EventoAsaas } from "@/lib/asaas/webhook";
+import { contaDoPetshop } from "@/lib/asaas/conta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,7 +59,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ pet
   }
 
   try {
-    await processarEvento(petshopId, conta.ambiente, evento);
+    // A conta (chave) só é usada pra consultar o que o evento não traz, como reembolsos.
+    const conexao = await contaDoPetshop(petshopId).catch(() => null);
+    await processarEvento(petshopId, conta.ambiente, evento, conexao);
     await admin
       .from("asaas_eventos")
       .update({ processado_em: new Date().toISOString(), erro: null })

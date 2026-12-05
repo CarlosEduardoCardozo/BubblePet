@@ -14,6 +14,7 @@ import {
   type PagamentoAsaas,
   type PixQrCode,
 } from "./api";
+import { encerrarCobrancaAberta } from "./webhook";
 
 const ZONE = "America/Sao_Paulo";
 
@@ -157,7 +158,9 @@ export function vencimentoPadrao(conta: ContaAsaas): string {
 /**
  * Gera a cobrança no Asaas (o tutor escolhe Pix, boleto ou cartão na página
  * do Asaas) e guarda em `cobrancas`. Se já existe uma pendente do mesmo
- * extrato/agendamento com o mesmo valor, reaproveita.
+ * extrato/agendamento com o mesmo valor, reaproveita; as outras em aberto
+ * (valor diferente ou já vencidas) saem do Asaas, pra o tutor não ter dois
+ * links valendo.
  */
 export async function criarCobranca(
   conta: ContaAsaas,
@@ -176,29 +179,40 @@ export async function criarCobranca(
 
   let existente = admin
     .from("cobrancas")
-    .select("id, asaas_payment_id, valor_centavos, invoice_url, boleto_url, pix_copia_cola, vencimento")
+    .select("id, asaas_payment_id, ambiente, status, valor_centavos, invoice_url, boleto_url, pix_copia_cola, vencimento")
     .eq("petshop_id", conta.petshopId)
-    .eq("ambiente", conta.ambiente)
-    .eq("status", "pendente");
+    .in("status", ["pendente", "vencido"]);
   existente = dados.fechamentoId
     ? existente.eq("fechamento_id", dados.fechamentoId)
     : existente.eq("agendamento_id", dados.agendamentoId!);
-  const { data: pendentes } = await existente;
-  for (const p of pendentes ?? []) {
-    if (p.valor_centavos === dados.valorCentavos) {
-      const qr = await pixQrCode(conta, p.asaas_payment_id);
-      return {
-        id: p.id,
-        invoiceUrl: p.invoice_url,
-        boletoUrl: p.boleto_url,
-        pixCopiaCola: qr?.payload ?? p.pix_copia_cola,
-        pixQrBase64: qr?.encodedImage ?? null,
-        valorCentavos: p.valor_centavos,
-        vencimento: p.vencimento,
-      };
+  const { data: abertas } = await existente.order("criado_em", { ascending: false });
+  let reaproveitar: NonNullable<typeof abertas>[number] | null = null;
+  for (const p of abertas ?? []) {
+    const igual = p.ambiente === conta.ambiente && p.status === "pendente" && p.valor_centavos === dados.valorCentavos;
+    if (!reaproveitar && igual) {
+      reaproveitar = p;
+      continue;
     }
-    // Valor mudou (ex.: extrato recalculado): a antiga sai do Asaas.
-    await cancelarCobranca(conta, p.id);
+    // Valor mudou (ex.: extrato recalculado) ou venceu: a antiga sai do Asaas.
+    if ((await encerrarCobrancaAberta(conta, p.id)) === "paga") {
+      throw new ErroAsaas(
+        dados.fechamentoId ? "Esse extrato acabou de ser pago pelo Asaas." : "Esse atendimento acabou de ser pago pelo Asaas.",
+        409
+      );
+    }
+  }
+  if (reaproveitar) {
+    const p = reaproveitar;
+    const qr = await pixQrCode(conta, p.asaas_payment_id);
+    return {
+      id: p.id,
+      invoiceUrl: p.invoice_url,
+      boletoUrl: p.boleto_url,
+      pixCopiaCola: qr?.payload ?? p.pix_copia_cola,
+      pixQrBase64: qr?.encodedImage ?? null,
+      valorCentavos: p.valor_centavos,
+      vencimento: p.vencimento,
+    };
   }
 
   const customer = await garantirCliente(conta, dados.tutorId);
@@ -251,7 +265,7 @@ export async function criarCobranca(
   };
 }
 
-async function pixQrCode(conta: ContaAsaas, paymentId: string): Promise<PixQrCode | null> {
+export async function pixQrCode(conta: ContaAsaas, paymentId: string): Promise<PixQrCode | null> {
   try {
     return await asaas<PixQrCode>(conta, "GET", `/payments/${paymentId}/pixQrCode`);
   } catch {
@@ -260,25 +274,63 @@ async function pixQrCode(conta: ContaAsaas, paymentId: string): Promise<PixQrCod
   }
 }
 
-/** Remove a cobrança pendente no Asaas e marca como cancelada aqui. */
+/** Remove a cobrança em aberto no Asaas e marca como cancelada aqui. */
 export async function cancelarCobranca(conta: ContaAsaas, cobrancaId: string): Promise<void> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("cobrancas")
-    .select("asaas_payment_id, status")
-    .eq("id", cobrancaId)
-    .eq("petshop_id", conta.petshopId)
-    .maybeSingle();
-  if (!data || data.status !== "pendente") return;
-  try {
-    await asaas(conta, "DELETE", `/payments/${data.asaas_payment_id}`);
-  } catch (e) {
-    if (!(e instanceof ErroAsaas) || e.status !== 404) throw e;
+  if ((await encerrarCobrancaAberta(conta, cobrancaId)) === "paga") {
+    throw new ErroAsaas("O tutor já pagou essa cobrança. O status foi atualizado.", 409);
   }
-  await admin
+}
+
+/**
+ * Antes de receber à mão (no caixa ou marcando o extrato como pago): tira do
+ * Asaas as cobranças em aberto daquele extrato/atendimento, senão o tutor
+ * ainda pode pagar o link e o valor entra duas vezes. Se descobrir que ele
+ * já pagou online, registra e devolve o erro pra não receber de novo.
+ */
+export async function liberarCobrancasAbertas(
+  petshopId: string,
+  alvo: { fechamentoId: string } | { agendamentoId: string }
+): Promise<{ error: string } | null> {
+  const admin = createAdminClient();
+  let consulta = admin
     .from("cobrancas")
-    .update({ status: "cancelado", atualizado_em: new Date().toISOString() })
-    .eq("id", cobrancaId);
+    .select("id")
+    .eq("petshop_id", petshopId)
+    .in("status", ["pendente", "vencido"]);
+  consulta =
+    "fechamentoId" in alvo ? consulta.eq("fechamento_id", alvo.fechamentoId) : consulta.eq("agendamento_id", alvo.agendamentoId);
+  const { data: abertas } = await consulta;
+  if (!abertas?.length) return null;
+
+  const conta = await contaDoPetshop(petshopId).catch(() => null);
+  if (!conta) {
+    // Asaas desconectado: não dá pra cancelar lá; aqui deixa de contar como aberta.
+    await admin
+      .from("cobrancas")
+      .update({ status: "cancelado", atualizado_em: new Date().toISOString() })
+      .in("id", abertas.map((c) => c.id));
+    return null;
+  }
+  try {
+    for (const c of abertas) {
+      if ((await encerrarCobrancaAberta(conta, c.id)) === "paga") {
+        return {
+          error:
+            "fechamentoId" in alvo
+              ? "O tutor já pagou esse extrato pelo Asaas. O status foi atualizado; não precisa receber de novo."
+              : "O tutor já pagou esse atendimento pelo Asaas. O status foi atualizado; não precisa receber de novo.",
+        };
+      }
+    }
+  } catch (e) {
+    return {
+      error:
+        e instanceof ErroAsaas
+          ? `Não foi possível cancelar a cobrança em aberto no Asaas: ${e.message}`
+          : "Não foi possível cancelar a cobrança em aberto no Asaas. Tente de novo.",
+    };
+  }
+  return null;
 }
 
 /**
@@ -304,7 +356,7 @@ export async function pararAssinaturaAsaas(petshopId: string, assinaturaId: stri
   }
   await admin
     .from("assinaturas")
-    .update({ asaas_subscription_id: null, asaas_ambiente: null })
+    .update({ asaas_subscription_id: null, asaas_ambiente: null, asaas_desde: null })
     .eq("id", assinaturaId)
     .eq("petshop_id", petshopId);
 }

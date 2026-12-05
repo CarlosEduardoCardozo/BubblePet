@@ -16,7 +16,7 @@ import { DateTime } from "luxon";
 import { hojeISO } from "@/lib/lancamentos";
 import { formatCentavos } from "@/lib/currency";
 import { apagarEntradaDoExtrato, lancarEntrada, reabrirExtrato } from "@/lib/lancamentos-entrada";
-import { contaDoPetshop, criarCobranca, type CobrancaCriada } from "@/lib/asaas/conta";
+import { contaDoPetshop, criarCobranca, liberarCobrancasAbertas, type CobrancaCriada } from "@/lib/asaas/conta";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -372,6 +372,13 @@ export async function marcarPago(
   if (!fechamento) return { error: "Extrato não encontrado." };
   if (fechamento.status === "pago") return { error: "Esse extrato já está pago." };
   if (fechamento.total_centavos <= 0) return { error: "Esse extrato não tem valor a receber." };
+
+  // Cobrança online em aberto deste extrato sai do Asaas antes de receber aqui.
+  const asaas = await liberarCobrancasAbertas(petshopId, { fechamentoId: id });
+  if (asaas) {
+    revalidarFinanceiroECaixa();
+    return asaas;
+  }
 
   const tutor = um(fechamento.tutores as Um<{ nome: string }>);
   const { data: categoria } = await supabase
