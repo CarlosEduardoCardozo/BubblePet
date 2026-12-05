@@ -137,6 +137,7 @@ export function AgendaView({
   servicos,
   horario,
   whatsappConectado,
+  asaasConectado = false,
   avisos,
   petshopId,
   rotas = [],
@@ -148,6 +149,7 @@ export function AgendaView({
   servicos: ServicoOption[];
   horario: HorarioFuncionamento;
   whatsappConectado: boolean;
+  asaasConectado?: boolean;
   avisos: AvisosConfig;
   petshopId: string;
   rotas?: Rota[];
@@ -624,6 +626,7 @@ export function AgendaView({
         avisos={avisos}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        asaasConectado={asaasConectado}
         rotas={rotas}
         mapaBairros={mapaBairros}
         onAtualizado={reload}

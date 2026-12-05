@@ -275,6 +275,8 @@ export function templateFechamento(args: {
   tutorNome: string;
   resumo: ResumoFechamento;
   chavePix: string | null;
+  /** Página de pagamento do Asaas (Pix, boleto ou cartão); substitui a chave Pix. */
+  linkPagamento?: string | null;
 }): string {
   const { resumo } = args;
   return renderizarModelo(textoDoModelo("fechamento", args.petshop.modelos), {
@@ -282,7 +284,11 @@ export function templateFechamento(args: {
     detalhes: detalhesFechamento(resumo),
     resumo: resumoFechamentoTexto(resumo),
     total: formatCentavos(resumo.totalCentavos),
-    pix: args.chavePix ? `💳 Pix: ${args.chavePix}` : "",
+    pix: args.linkPagamento
+      ? `💳 Pague por Pix, boleto ou cartão: ${args.linkPagamento}`
+      : args.chavePix
+        ? `💳 Pix: ${args.chavePix}`
+        : "",
     periodo: resumo.periodo
       ? resumo.periodo.inicio === resumo.periodo.fim
         ? resumo.periodo.inicio

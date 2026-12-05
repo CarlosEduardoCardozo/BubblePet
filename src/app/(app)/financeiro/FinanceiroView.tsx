@@ -52,6 +52,7 @@ import {
 } from "./actions";
 import { PagamentoExtratoDialog, type ExtratoAPagar } from "./PagamentoExtratoDialog";
 import type { MetodoPagamento } from "@/lib/pagamentos";
+import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
 const ZONE = "America/Sao_Paulo";
 const LOTE = 25;
@@ -164,6 +165,8 @@ export function FinanceiroView({
   metodos: MetodoPagamento[];
 }) {
   const router = useRouter();
+  // Pagou pelo Asaas: a tela acompanha sem precisar de F5.
+  useAtualizarAoPagar();
   const [isPending, startTransition] = useTransition();
   const [pagando, setPagando] = useState<ExtratoAPagar | null>(null);
   const [enviando, setEnviando] = useState<{ feitos: number; total: number } | null>(null);
@@ -245,6 +248,15 @@ export function FinanceiroView({
         { duration: 8000 }
       );
     }
+    if (r.semAsaas?.length) {
+      toast.warning(
+        `${r.semAsaas.length} extrato${r.semAsaas.length === 1 ? "" : "s"} foi com a chave Pix, sem link do Asaas: ${r.semAsaas
+          .slice(0, 3)
+          .map((x) => x.tutorNome)
+          .join(", ")}. ${r.semAsaas[0]?.motivo ?? ""}`,
+        { duration: 10000 }
+      );
+    }
   }
 
   async function enviarLote(ids: string[]) {
@@ -254,6 +266,7 @@ export function FinanceiroView({
       const r = await enviarFechamentos(ids.slice(i, i + LOTE));
       acumulado.enviados += r.enviados;
       acumulado.falhas.push(...r.falhas);
+      if (r.semAsaas?.length) (acumulado.semAsaas ??= []).push(...r.semAsaas);
       setEnviando({ feitos: Math.min(ids.length, i + LOTE), total: ids.length });
     }
     setEnviando(null);

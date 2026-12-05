@@ -1,6 +1,7 @@
 import { acessoAtual, pode } from "@/lib/acesso";
 import { lerMapa, type Rota } from "@/lib/rotas";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { AgendaView } from "@/components/agenda/AgendaView";
 import { horarioDoPetshop } from "@/lib/agenda/slots";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
@@ -10,6 +11,12 @@ export default async function AgendaPage() {
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
   const avisos = await carregarAvisosConfig(supabase, petshopId);
+  // A conexão do Asaas só é lida pelo servidor (a chave fica lá).
+  const { data: asaas } = await createAdminClient()
+    .from("petshop_asaas")
+    .select("petshop_id")
+    .eq("petshop_id", petshopId)
+    .maybeSingle();
 
   const [{ data: pets }, { data: tutores }, { data: servicos }, { data: petshop }] = await Promise.all([
     supabase
@@ -52,6 +59,7 @@ export default async function AgendaPage() {
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
       avisos={avisos}
       petshopId={petshopId}
+      asaasConectado={!!asaas}
       rotas={(rotas ?? []) as Rota[]}
       mapaBairros={lerMapa(mapa)}
       podeConfigurarRotas={pode(acesso, "configuracoes")}

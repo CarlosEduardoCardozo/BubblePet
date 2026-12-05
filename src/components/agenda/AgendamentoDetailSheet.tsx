@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
-import { Check, CheckCheck, Pencil, Plus, RotateCcw, Trash2, UserX, Wallet, XCircle } from "lucide-react";
+import { Check, CheckCheck, Pencil, Plus, QrCode, RotateCcw, Trash2, UserX, Wallet, XCircle } from "lucide-react";
+import { CobrancaAsaasDialog } from "./CobrancaAsaasDialog";
 import {
   Sheet,
   SheetContent,
@@ -106,6 +107,7 @@ export function AgendamentoDetailSheet({
   avisos,
   petshopId,
   whatsappConectado,
+  asaasConectado = false,
   rotas = [],
   mapaBairros = {},
   onAtualizado,
@@ -121,6 +123,7 @@ export function AgendamentoDetailSheet({
   avisos: AvisosConfig;
   petshopId: string;
   whatsappConectado: boolean;
+  asaasConectado?: boolean;
   rotas?: Rota[];
   mapaBairros?: MapaBairros;
   /** Recarrega a agenda sem fechar a folha. */
@@ -141,6 +144,7 @@ export function AgendamentoDetailSheet({
   } | null>(null);
   const [metodos, setMetodos] = useState<MetodoPagamento[] | null>(null);
   const [recebendo, setRecebendo] = useState(false);
+  const [cobrandoOnline, setCobrandoOnline] = useState(false);
   const [editandoExtras, setEditandoExtras] = useState(false);
   const [linhasExtras, setLinhasExtras] = useState<LinhaAdicional[]>([]);
 
@@ -476,12 +480,17 @@ export function AgendamentoDetailSheet({
                       </div>
                     ) : podeReceber ? (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground">
-                          Ou deixa pro extrato do mês do tutor.
-                        </span>
-                        <Button size="sm" variant="outline" onClick={abrirRecebimento} disabled={isPending}>
-                          <Wallet size={14} /> Receber no caixa
-                        </Button>
+                        <span className="text-xs text-muted-foreground">Ou deixa pro extrato do mês.</span>
+                        <div className="flex gap-1.5">
+                          {asaasConectado && (
+                            <Button size="sm" variant="outline" onClick={() => setCobrandoOnline(true)} disabled={isPending}>
+                              <QrCode size={14} /> Cobrar online
+                            </Button>
+                          )}
+                          <Button size="sm" variant="outline" onClick={abrirRecebimento} disabled={isPending}>
+                            <Wallet size={14} /> Receber no caixa
+                          </Button>
+                        </div>
                       </div>
                     ) : dados.cobrado ? (
                       <span className="text-xs text-muted-foreground">Já cobrado num extrato enviado.</span>
@@ -816,6 +825,16 @@ export function AgendamentoDetailSheet({
         onConfirm={apagar}
         pending={isPending}
       />
+      {dados && asaasConectado && (
+        <CobrancaAsaasDialog
+          agendamentoId={dados.id}
+          totalCentavos={totalAtendimento}
+          tutorNome={dados.tutorNome}
+          open={cobrandoOnline}
+          onOpenChange={setCobrandoOnline}
+          onChanged={() => onAtualizado?.()}
+        />
+      )}
       <PagamentoExtratoDialog
         extrato={
           recebendo && dados
