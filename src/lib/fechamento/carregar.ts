@@ -244,7 +244,7 @@ export async function carregarPendencias(
       ? saldosQuery.or(`saldo_levado_para.is.null,saldo_levado_para.in.(${opts.rascunhoIds.join(",")})`)
       : saldosQuery.is("saldo_levado_para", null);
 
-  const [{ data: ags }, ativas, tutores, { data: congelados }, { data: futuros }, { data: saldos }] = await Promise.all([
+  const [{ data: ags }, ativas, tutores, { data: congelados }, { data: futuros }, { data: saldos }, { data: pagasNoAsaas }] = await Promise.all([
     agsQuery,
     carregarAssinaturasAtivas(supabase, petshopId, fimCompetencia),
     carregarTutores(supabase, petshopId),
@@ -270,9 +270,21 @@ export async function carregarPendencias(
         .range(de, ate)
     ),
     saldosQuery,
+    // Mensalidades deste mês já pagas pelo Asaas (pelo vencimento): continuam
+    // fora do extrato mesmo se a assinatura de lá for parada depois.
+    supabase
+      .from("cobrancas")
+      .select("assinatura_id")
+      .eq("petshop_id", petshopId)
+      .eq("origem", "assinatura")
+      .eq("status", "pago")
+      .not("assinatura_id", "is", null)
+      .gte("vencimento", opts.competencia.slice(0, 7) + "-01")
+      .lte("vencimento", fimCompetencia),
   ]);
 
   const jaCobradas = new Set<string>();
+  for (const c of pagasNoAsaas ?? []) if (c.assinatura_id) jaCobradas.add(c.assinatura_id);
   for (const f of congelados ?? []) {
     if (f.status !== "pago" && !f.enviado_em) continue;
     for (const i of (f.itens as ItemFechamento[]) ?? []) {
@@ -282,7 +294,8 @@ export async function carregarPendencias(
 
   const fechamentos = calcularFechamentos({
     agendamentos: paraAgendamentos(ags as LinhaAgendamento[] | null),
-    // Mensalidade cobrada pela assinatura recorrente do Asaas não entra no extrato.
+    // Mensalidade cobrada pela assinatura recorrente do Asaas não entra no
+    // extrato; a já paga lá está em jaCobradas.
     assinaturas: ativas.filter((a) => !jaCobradas.has(a.id) && !cobradaNoAsaasEm(a, opts.competencia)),
     competencia: opts.competencia,
   });
