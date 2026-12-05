@@ -58,6 +58,8 @@ import {
 import { LembreteButton } from "./LembreteButton";
 import { FidelidadeBloco } from "./FidelidadeBloco";
 import { ChegadaBloco } from "./ChegadaBloco";
+import { NotaServicoBloco } from "@/components/fiscal/NotaServicoBloco";
+import { emitirNotaAtendimento } from "@/app/(app)/fiscal/actions";
 import { LevaTrazBloco } from "./LevaTrazBloco";
 import { rotaDoCliente, type MapaBairros, type Rota } from "@/lib/rotas";
 import { RecorrenciaBloco } from "./RecorrenciaBloco";
@@ -107,6 +109,7 @@ export function AgendamentoDetailSheet({
   avisos,
   petshopId,
   whatsappConectado,
+  fiscalServico = false,
   asaasConectado = false,
   rotas = [],
   mapaBairros = {},
@@ -123,6 +126,7 @@ export function AgendamentoDetailSheet({
   avisos: AvisosConfig;
   petshopId: string;
   whatsappConectado: boolean;
+  fiscalServico?: boolean;
   asaasConectado?: boolean;
   rotas?: Rota[];
   mapaBairros?: MapaBairros;
@@ -514,6 +518,15 @@ export function AgendamentoDetailSheet({
                   inicioISO={dados.inicio}
                   lembretes={dados.lembretes}
                   opcoes={avisos.lembretes.map((l) => l.horas)}
+                  onAtualizado={() => onAtualizado?.()}
+                />
+              )}
+
+              {fiscalServico && dados.status !== "cancelado" && dados.status !== "faltou" && (
+                <NotaServicoBloco
+                  key={`nota-${dados.id}`}
+                  notas={dados.notas}
+                  emitir={() => emitirNotaAtendimento(dados.id)}
                   onAtualizado={() => onAtualizado?.()}
                 />
               )}

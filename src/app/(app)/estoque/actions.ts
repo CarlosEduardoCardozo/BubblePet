@@ -46,6 +46,12 @@ const produtoSchema = z.object({
   minimo: numero(0),
   custo: z.string().trim(),
   preco: z.string().trim(),
+  // Dados fiscais (opcionais): vão na NFC-e e na NF-e.
+  ncm: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v === "" || v.length === 8, "NCM tem 8 dígitos.").optional(),
+  cfop: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v === "" || v.length === 4, "CFOP tem 4 dígitos.").optional(),
+  gtin: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v === "" || (v.length >= 8 && v.length <= 14), "Código de barras inválido.").optional(),
+  cest: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v === "" || v.length === 7, "CEST tem 7 dígitos.").optional(),
+  icms_situacao: z.string().trim().refine((v) => v === "" || /^\d{2,3}$/.test(v), "Situação do ICMS inválida.").optional(),
 });
 
 export type ProdutoForm = z.input<typeof produtoSchema>;
@@ -62,13 +68,19 @@ export async function salvarProduto(id: string | null, form: ProdutoForm): Promi
   if (bloqueio) return bloqueio;
   const parsed = produtoSchema.safeParse(form);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
-  const { quantidade, custo, preco, ...dados } = parsed.data;
+  const { quantidade, custo, preco, ncm, cfop, gtin, cest, icms_situacao, ...dados } = parsed.data;
   const custoCentavos = centavos(custo);
   const precoCentavos = centavos(preco);
   if (custoCentavos === "erro" || precoCentavos === "erro") return { error: "Valor inválido. Ex.: 39,90" };
 
   const supabase = await createClient();
-  const valores = { ...dados, custo_centavos: custoCentavos, preco_centavos: precoCentavos, atualizado_em: new Date().toISOString() };
+  const valores = {
+    ...dados,
+    custo_centavos: custoCentavos,
+    preco_centavos: precoCentavos,
+    ...(ncm !== undefined ? { ncm: ncm || null, cfop: cfop || null, gtin: gtin || null, cest: cest || null, icms_situacao: icms_situacao || null } : {}),
+    atualizado_em: new Date().toISOString(),
+  };
 
   if (id) {
     const { error } = await supabase.from("produtos").update(valores).eq("id", id);

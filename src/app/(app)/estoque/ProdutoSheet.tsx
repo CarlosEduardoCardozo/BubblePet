@@ -45,6 +45,11 @@ const vazio: ProdutoForm = {
   minimo: "1",
   custo: "",
   preco: "",
+  ncm: "",
+  cfop: "",
+  gtin: "",
+  cest: "",
+  icms_situacao: "",
 };
 
 function paraInput(centavos: number | null): string {
@@ -83,6 +88,11 @@ export function ProdutoSheet({
         minimo: formatarQuantidade(produto.minimo),
         custo: paraInput(produto.custo_centavos),
         preco: paraInput(produto.preco_centavos),
+        ncm: produto.ncm ?? "",
+        cfop: produto.cfop ?? "",
+        gtin: produto.gtin ?? "",
+        cest: produto.cest ?? "",
+        icms_situacao: produto.icms_situacao ?? "",
       });
       return;
     }
@@ -233,6 +243,35 @@ export function ProdutoSheet({
               <CurrencyInput id="preco" value={form.preco} onChange={(e) => setForm((f) => ({ ...f, preco: e.target.value }))} />
             </div>
           </div>
+
+          <fieldset className="flex flex-col gap-3 rounded-xl border border-border px-3 pb-3 pt-2">
+            <legend className="px-1 text-sm font-medium">
+              Dados fiscais <span className="font-normal text-muted-foreground">(para cupom e NF-e)</span>
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ncm">NCM</Label>
+                <Input id="ncm" inputMode="numeric" maxLength={10} value={form.ncm ?? ""} onChange={set("ncm")} placeholder="3305.10.00" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="gtin">Código de barras</Label>
+                <Input id="gtin" inputMode="numeric" maxLength={14} value={form.gtin ?? ""} onChange={set("gtin")} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cfop">CFOP <span className="font-normal text-muted-foreground">(se diferente)</span></Label>
+                <Input id="cfop" inputMode="numeric" maxLength={4} value={form.cfop ?? ""} onChange={set("cfop")} placeholder="padrão" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="icms_situacao">CSOSN/CST <span className="font-normal text-muted-foreground">(se diferente)</span></Label>
+                <Input id="icms_situacao" inputMode="numeric" maxLength={3} value={form.icms_situacao ?? ""} onChange={set("icms_situacao")} placeholder="padrão" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cest">CEST <span className="font-normal text-muted-foreground">(se tiver ST)</span></Label>
+                <Input id="cest" inputMode="numeric" maxLength={9} value={form.cest ?? ""} onChange={set("cest")} />
+              </div>
+            </div>
+            <span className="text-xs text-muted-foreground">Sem NCM o produto não entra em nota fiscal. O contador informa o código.</span>
+          </fieldset>
 
           <SheetFooter className="flex-row items-center justify-between px-0">
             {produto ? (

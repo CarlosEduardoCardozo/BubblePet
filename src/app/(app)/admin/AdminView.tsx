@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
-import { CalendarPlus, Crown, FlaskConical, LogIn, MessageCircle, Search, Snowflake, Sun } from "lucide-react";
+import { CalendarPlus, Crown, FlaskConical, LogIn, MessageCircle, Receipt, Search, Snowflake, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { normalizarBusca } from "@/components/shared/Combobox";
 import { cn } from "@/lib/utils";
 import { situacaoDaConta } from "@/lib/teste";
-import { alterarStatusPetshop, definirPlanoConta, entrarComo } from "./actions";
+import { alterarStatusPetshop, definirPlanoConta, entrarComo, liberarFiscal } from "./actions";
 
 export type SituacaoUso = "usando" | "pouco" | "parado" | "nunca";
 
@@ -44,6 +44,8 @@ export type ContaAdmin = {
   agendamentosCriados7d: number;
   mensagens30d: number;
   ultimoSuporte: string | null;
+  /** Módulo fiscal (Focus NFe): o admin libera por conta. */
+  fiscal: { liberado: boolean; ambiente: "homologacao" | "producao"; cadastrado: boolean };
 };
 
 const SITUACAO: Record<SituacaoUso, { label: string; classe: string; dica: string }> = {
@@ -75,7 +77,7 @@ function BadgePlano({ conta }: { conta: ContaAdmin }) {
   return <Badge variant="secondary" className="bg-red-100 text-red-800">Teste vencido · bloqueada</Badge>;
 }
 
-export function AdminView({ contas }: { contas: ContaAdmin[] }) {
+export function AdminView({ contas, focusConfigurado }: { contas: ContaAdmin[]; focusConfigurado: boolean }) {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<SituacaoUso | "todas">("todas");
   const [alvo, setAlvo] = useState<ContaAdmin | null>(null);
@@ -116,6 +118,15 @@ export function AdminView({ contas }: { contas: ContaAdmin[] }) {
     });
   }
 
+  function alternarFiscal(conta: ContaAdmin) {
+    const ligar = !conta.fiscal.liberado;
+    startTransition(async () => {
+      const r = await liberarFiscal(conta.id, ligar);
+      if ("error" in r) toast.error(r.error);
+      else toast.success(ligar ? `${conta.nome}: módulo fiscal liberado.` : `${conta.nome}: módulo fiscal desligado.`);
+    });
+  }
+
   function confirmarEntrar() {
     if (!entrando) return;
     const { usuario } = entrando;
@@ -138,6 +149,13 @@ export function AdminView({ contas }: { contas: ContaAdmin[] }) {
           </Link>
         }
       />
+
+      {!focusConfigurado && (
+        <p className="rounded-xl bg-warning/15 px-4 py-3 text-sm font-medium text-warning-foreground">
+          Módulo fiscal: falta a variável FOCUS_NFE_TOKEN (token principal da sua conta Focus NFe) no servidor. Sem ela,
+          os petshops liberados não conseguem se cadastrar na Focus.
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Resumo rotulo="Contas" valor={contas.length} />
@@ -193,6 +211,16 @@ export function AdminView({ contas }: { contas: ContaAdmin[] }) {
                 <span className="flex items-center gap-2 font-semibold">
                   {c.nome}
                   {c.whatsappConectado && <MessageCircle size={14} className="text-success" aria-label="WhatsApp conectado" />}
+                  {c.fiscal.liberado && (
+                    <Badge
+                      variant="secondary"
+                      className="bg-primary/10 text-primary"
+                      title={c.fiscal.cadastrado ? "Cadastrado na Focus" : "Ainda não cadastrou os dados fiscais"}
+                    >
+                      Fiscal · {c.fiscal.ambiente === "producao" ? "produção" : "homologação"}
+                      {!c.fiscal.cadastrado && " · pendente"}
+                    </Badge>
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   desde {DateTime.fromISO(c.criadoEm).setLocale("pt-BR").toFormat("dd/LL/yyyy")}
@@ -229,6 +257,15 @@ export function AdminView({ contas }: { contas: ContaAdmin[] }) {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isPending}
+                onClick={() => alternarFiscal(c)}
+                className={c.fiscal.liberado ? "text-muted-foreground" : "text-primary"}
+              >
+                <Receipt size={14} /> {c.fiscal.liberado ? "Desligar fiscal" : "Liberar fiscal"}
+              </Button>
               {c.planoStatus === "teste" ? (
                 <>
                   <Button variant="outline" size="sm" disabled={isPending} onClick={() => mudarPlano(c, { tipo: "assinante" }, "virou assinante.")}>

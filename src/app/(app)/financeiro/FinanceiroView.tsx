@@ -51,6 +51,9 @@ import {
   type ResultadoEnvioLote,
 } from "./actions";
 import { PagamentoExtratoDialog, type ExtratoAPagar } from "./PagamentoExtratoDialog";
+import { NotaServicoBloco } from "@/components/fiscal/NotaServicoBloco";
+import type { NotaResumo } from "@/components/fiscal/NotaStatus";
+import { emitirNotaExtrato } from "../fiscal/actions";
 import type { MetodoPagamento } from "@/lib/pagamentos";
 import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
@@ -81,6 +84,8 @@ export type FechamentoRow = {
   extratosAbertosDoCliente: number;
   /** Extrato já enviado e o cliente teve banho depois (ex.: do plano). */
   novidadesDepoisDoEnvio: boolean;
+  /** NFS-e emitidas para este extrato. */
+  notas: NotaResumo[];
 };
 
 type Resumo = {
@@ -157,11 +162,14 @@ export function FinanceiroView({
   resumo,
   petshop,
   metodos,
+  fiscalServico = false,
 }: {
   competencia: string;
   fechamentos: FechamentoRow[];
   resumo: Resumo;
   petshop: { temPix: boolean; temTelefone: boolean; whatsappConectado: boolean };
+  /** Módulo fiscal com NFS-e pronta: botão de nota em cada extrato. */
+  fiscalServico?: boolean;
   metodos: MetodoPagamento[];
 }) {
   const router = useRouter();
@@ -647,6 +655,15 @@ export function FinanceiroView({
                             ? `enviado ${DateTime.fromISO(f.enviadoEm).setZone(ZONE).toFormat("dd/LL HH:mm")}`
                             : "confira e envie"}
                       </span>
+                      {fiscalServico && f.totalCentavos > 0 && (
+                        <NotaServicoBloco
+                          compacto
+                          rotulo="Emitir NFS-e"
+                          notas={f.notas}
+                          emitir={() => emitirNotaExtrato(f.id)}
+                          onAtualizado={() => router.refresh()}
+                        />
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>

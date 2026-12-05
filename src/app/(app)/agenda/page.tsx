@@ -38,10 +38,11 @@ export default async function AgendaPage() {
   ]);
 
   const horario = horarioDoPetshop(petshop);
-  const [{ data: rotas }, { data: mapa }, acesso] = await Promise.all([
+  const [{ data: rotas }, { data: mapa }, acesso, { data: fiscal }] = await Promise.all([
     supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
     acessoAtual(),
+    supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle(),
   ]);
 
   return (
@@ -59,6 +60,7 @@ export default async function AgendaPage() {
       whatsappConectado={petshop?.whatsapp_status === "conectado"}
       avisos={avisos}
       petshopId={petshopId}
+      fiscalServico={!!fiscal?.liberado && !!fiscal?.habilita_nfse && !!fiscal?.sincronizado_em}
       asaasConectado={!!asaas}
       rotas={(rotas ?? []) as Rota[]}
       mapaBairros={lerMapa(mapa)}

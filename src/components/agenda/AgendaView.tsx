@@ -38,6 +38,7 @@ import { lerAdicionais, type Adicional } from "@/lib/adicionais";
 import { lembretesDoAgendamento, type AvisosConfig } from "@/lib/avisos";
 import { CancelarDiaDialog } from "./CancelarDiaDialog";
 import type { ChegadaInicial } from "./ChegadaBloco";
+import type { NotaResumo } from "@/components/fiscal/NotaStatus";
 import { COLUNAS_TRANSPORTE, lerLevaTraz, lerTransporte, type LevaTraz, type Transporte } from "@/lib/leva-traz";
 
 // Cores e rótulos moram em src/lib/agendamento.ts (módulo simples, usado
@@ -88,6 +89,8 @@ export type AgendamentoEvent = {
   lembretes: number[] | null;
   /** Como o pet chegou (marcas, observação, fotos e vídeos), carregado junto com a agenda. */
   chegada: ChegadaInicial;
+  /** Notas fiscais (NFS-e) emitidas para este atendimento. */
+  notas: NotaResumo[];
   /** Bairro e rota escolhida do tutor (agrupar por rota). */
   tutorBairro: string | null;
   tutorCidade: string | null;
@@ -140,6 +143,7 @@ export function AgendaView({
   asaasConectado = false,
   avisos,
   petshopId,
+  fiscalServico = false,
   rotas = [],
   mapaBairros = {},
   podeConfigurarRotas = false,
@@ -152,6 +156,8 @@ export function AgendaView({
   asaasConectado?: boolean;
   avisos: AvisosConfig;
   petshopId: string;
+  /** Módulo fiscal com nota de serviço pronta: mostra o botão no atendimento. */
+  fiscalServico?: boolean;
   rotas?: Rota[];
   mapaBairros?: MapaBairros;
   podeConfigurarRotas?: boolean;
@@ -186,7 +192,7 @@ export function AgendaView({
     const { data, error } = await supabase
       .from("agendamentos")
       .select(
-        `id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome, bairro, cidade, rota_id)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em, momento), leva_traz, rota_id, recorrencia_id, agendamento_transporte(${COLUNAS_TRANSPORTE})`
+        `id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome, bairro, cidade, rota_id)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em, momento), leva_traz, rota_id, recorrencia_id, agendamento_transporte(${COLUNAS_TRANSPORTE}), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)`
       )
       .gte("inicio", start.toISOString())
       .lt("inicio", end.toISOString())
@@ -256,6 +262,7 @@ export function AgendaView({
             mostrarTutor: chegada?.mostrar_tutor ?? false,
             midias: midias.map(({ id, caminho, tipo }) => ({ id, caminho, tipo })),
           },
+          notas: ((row.notas_fiscais as unknown as NotaResumo[]) ?? []).sort((a, b) => a.criado_em.localeCompare(b.criado_em)),
           levaTraz: lerLevaTraz(row.leva_traz),
           transporte: lerTransporte(
             (Array.isArray(transporteBruto) ? transporteBruto[0] : transporteBruto) as Record<string, unknown> | null
@@ -626,6 +633,7 @@ export function AgendaView({
         avisos={avisos}
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
+        fiscalServico={fiscalServico}
         asaasConectado={asaasConectado}
         rotas={rotas}
         mapaBairros={mapaBairros}
