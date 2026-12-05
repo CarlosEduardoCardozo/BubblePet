@@ -29,6 +29,7 @@ import {
 import { somaAdicionais } from "@/lib/adicionais";
 import { lancarEntrada, liberarRascunhoDoCliente, soltarSaldoDoExtrato } from "@/lib/lancamentos-entrada";
 import { hojeISO } from "@/lib/lancamentos";
+import { liberarCobrancasAbertas } from "@/lib/asaas/conta";
 import { lerLevaTraz } from "@/lib/leva-traz";
 
 type ActionResult = { error: string } | { success: true };
@@ -705,6 +706,13 @@ export async function receberNoCaixa(
 
   const total = totalDoAgendamento(ag);
   if (total <= 0) return { error: "Nada a receber neste atendimento." };
+
+  // Cobrança online em aberto deste atendimento sai do Asaas antes de receber aqui.
+  const asaas = await liberarCobrancasAbertas(petshopId, { agendamentoId: id });
+  if (asaas) {
+    revalidatePath("/agenda");
+    return asaas;
+  }
 
   const pet = ag.pets as unknown as { nome: string; tutores: { nome: string } | null } | null;
   const servico = ag.servicos as unknown as { nome: string } | null;
