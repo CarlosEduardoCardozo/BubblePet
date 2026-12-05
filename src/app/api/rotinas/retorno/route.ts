@@ -4,6 +4,7 @@ import { executarRotinaRetorno } from "@/lib/retorno/enviar";
 import { executarAvisosFidelidade } from "@/lib/fidelidade-avisos";
 import { executarLembretes } from "@/lib/agenda/lembretes";
 import { executarDisparos } from "@/lib/disparos";
+import { executarAvisosAsaas } from "@/lib/asaas/avisos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,5 +41,10 @@ export async function POST(request: Request) {
     console.error("Falha nos disparos para leads", e);
     return null;
   });
-  return Response.json({ ...resumo, fidelidade, lembretes, disparos });
+  // Aviso da mensalidade cobrada pelo Asaas, perto do vencimento.
+  const asaas = await executarAvisosAsaas().catch((e) => {
+    console.error("Falha nos avisos de mensalidade do Asaas", e);
+    return null;
+  });
+  return Response.json({ ...resumo, fidelidade, lembretes, disparos, asaas });
 }
