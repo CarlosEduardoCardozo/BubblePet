@@ -100,12 +100,30 @@ async function categoriaId(petshopId: string, nome: string): Promise<string | nu
   const admin = createAdminClient();
   const { data } = await admin
     .from("categorias_financeiras")
-    .select("id")
+    .select("id, nome")
     .eq("petshop_id", petshopId)
     .eq("tipo", "entrada")
-    .eq("nome", nome)
-    .maybeSingle();
-  return data?.id ?? null;
+    .in("nome", [nome, "Outras entradas"]);
+  // Categoria renomeada ou apagada: cai em "Outras entradas" (ou fica sem).
+  return (data ?? []).find((c) => c.nome === nome)?.id ?? data?.[0]?.id ?? null;
+}
+
+/** Caixa onde entra o dinheiro do Asaas: o principal, senão o primeiro ativo. */
+async function caixaDoAsaas(petshopId: string): Promise<string> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("caixas")
+    .select("id, principal")
+    .eq("petshop_id", petshopId)
+    .eq("ativo", true)
+    .order("principal", { ascending: false })
+    .order("criado_em")
+    .limit(1);
+  const id = data?.[0]?.id;
+  // Sem caixa nenhum: o evento fica com erro e é reprocessado depois que o
+  // petshop criar um (nada é marcado como pago pela metade).
+  if (!id) throw new ErroAsaas("Nenhum caixa ativo para lançar o pagamento. Crie um em Configurações › Pagamentos.", 422);
+  return id;
 }
 
 /** Pago: marca a cobrança, o extrato/agendamento e lança no caixa (uma vez só). */
@@ -115,6 +133,11 @@ async function registrarPagamento(c: Cobranca, p: PagamentoAsaas, recebido: bool
   const dataPagamento = p.clientPaymentDate ?? p.paymentDate ?? p.confirmedDate ?? hoje();
   const bruto = centavos(p.value);
   const liquido = p.netValue != null ? centavos(p.netValue) : bruto;
+
+  const { data: jaLancado } = await admin.from("lancamentos").select("id, status").eq("cobranca_id", c.id);
+  // Caixa antes de marcar qualquer coisa: sem caixa, o evento falha inteiro e
+  // é reprocessado depois, em vez de ficar pago sem entrada no caixa.
+  const caixaId = (jaLancado ?? []).length > 0 ? null : await caixaDoAsaas(c.petshop_id);
 
   if (c.status !== "pago") {
     await admin
@@ -129,8 +152,7 @@ async function registrarPagamento(c: Cobranca, p: PagamentoAsaas, recebido: bool
       .eq("id", c.id);
   }
 
-  const { data: jaLancado } = await admin.from("lancamentos").select("id, status").eq("cobranca_id", c.id);
-  if ((jaLancado ?? []).length > 0) {
+  if (!caixaId) {
     // CONFIRMED já lançou como previsto; RECEIVED é o dinheiro disponível.
     if (recebido) {
       await admin
@@ -140,40 +162,34 @@ async function registrarPagamento(c: Cobranca, p: PagamentoAsaas, recebido: bool
         .neq("status", "realizado");
     }
   } else {
-    const { data: caixa } = await admin
-      .from("caixas")
-      .select("id")
-      .eq("petshop_id", c.petshop_id)
-      .eq("principal", true)
-      .maybeSingle();
-    if (caixa) {
-      const categoria = await categoriaId(
-        c.petshop_id,
-        c.origem === "assinatura" ? "Mensalidade de plano" : c.origem === "link" ? "Outras entradas" : "Banho e tosa"
-      );
-      const competencia = DateTime.fromISO(dataPagamento, { zone: ZONE }).startOf("month").toISODate()!;
-      await admin.from("lancamentos").insert({
-        petshop_id: c.petshop_id,
-        tipo: "entrada",
-        descricao: `Asaas · ${c.descricao ?? "cobrança"}`,
-        valor_bruto_centavos: bruto,
-        taxa_centavos: Math.max(0, Math.min(bruto, bruto - liquido)),
-        metodo_id: null,
-        caixa_id: caixa.id,
-        categoria_id: categoria,
-        parcela_numero: 1,
-        parcelas_total: 1,
-        status: recebido ? "realizado" : "previsto",
-        competencia,
-        data_lancamento: dataPagamento,
-        data_prevista: dataPagamento,
-        data_recebimento: recebido ? hoje() : null,
-        origem: c.origem === "extrato" ? "extrato" : c.origem === "agendamento" ? "agendamento" : "asaas",
-        fechamento_id: c.fechamento_id,
-        agendamento_id: c.agendamento_id,
-        cobranca_id: c.id,
-      });
-    }
+    const categoria = await categoriaId(
+      c.petshop_id,
+      c.origem === "assinatura" ? "Mensalidade de plano" : c.origem === "link" ? "Outras entradas" : "Banho e tosa"
+    );
+    const competencia = DateTime.fromISO(dataPagamento, { zone: ZONE }).startOf("month").toISODate()!;
+    const { error: erroLancamento } = await admin.from("lancamentos").insert({
+      petshop_id: c.petshop_id,
+      tipo: "entrada",
+      descricao: `Asaas · ${c.descricao ?? "cobrança"}`,
+      valor_bruto_centavos: bruto,
+      taxa_centavos: Math.max(0, Math.min(bruto, bruto - liquido)),
+      metodo_id: null,
+      caixa_id: caixaId,
+      categoria_id: categoria,
+      parcela_numero: 1,
+      parcelas_total: 1,
+      status: recebido ? "realizado" : "previsto",
+      competencia,
+      data_lancamento: dataPagamento,
+      data_prevista: dataPagamento,
+      data_recebimento: recebido ? hoje() : null,
+      origem: c.origem === "extrato" ? "extrato" : c.origem === "agendamento" ? "agendamento" : "asaas",
+      fechamento_id: c.fechamento_id,
+      agendamento_id: c.agendamento_id,
+      cobranca_id: c.id,
+    });
+    // Falhou: o evento fica com erro e o reprocessamento tenta lançar de novo.
+    if (erroLancamento) throw new Error(`Não foi possível lançar no caixa: ${erroLancamento.message}`);
   }
 
   if (c.fechamento_id) {
@@ -403,4 +419,51 @@ export async function encerrarCobrancaAberta(
     .eq("id", c.id)
     .in("status", ["pendente", "vencido"]);
   return "cancelada";
+}
+
+/**
+ * Eventos do webhook que falharam (ex.: sem caixa na hora, Asaas fora do ar)
+ * ficam guardados com o erro. Processa de novo, do mais antigo pro mais novo.
+ */
+export async function reprocessarEventosComErro(
+  conta: ConexaoAsaas & { petshopId: string }
+): Promise<{ reprocessados: number; comErro: number; ultimoErro: string | null }> {
+  const admin = createAdminClient();
+  const { data: eventos } = await admin
+    .from("asaas_eventos")
+    .select("id, payload")
+    .eq("petshop_id", conta.petshopId)
+    .is("processado_em", null)
+    .not("erro", "is", null)
+    .order("recebido_em")
+    .limit(50);
+
+  const resultado = { reprocessados: 0, comErro: 0, ultimoErro: null as string | null };
+  for (const e of eventos ?? []) {
+    try {
+      await processarEvento(conta.petshopId, conta.ambiente, e.payload as EventoAsaas, conta);
+      await admin
+        .from("asaas_eventos")
+        .update({ processado_em: new Date().toISOString(), erro: null })
+        .eq("id", e.id);
+      resultado.reprocessados += 1;
+    } catch (erro) {
+      const mensagem = erro instanceof Error ? erro.message : String(erro);
+      await admin.from("asaas_eventos").update({ erro: mensagem }).eq("id", e.id);
+      resultado.comErro += 1;
+      resultado.ultimoErro = mensagem;
+    }
+  }
+  return resultado;
+}
+
+/** Quantos eventos do webhook estão parados com erro. */
+export async function contarEventosComErro(petshopId: string): Promise<number> {
+  const { count } = await createAdminClient()
+    .from("asaas_eventos")
+    .select("id", { count: "exact", head: true })
+    .eq("petshop_id", petshopId)
+    .is("processado_em", null)
+    .not("erro", "is", null);
+  return count ?? 0;
 }

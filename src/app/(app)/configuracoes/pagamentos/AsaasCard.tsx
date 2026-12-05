@@ -12,15 +12,17 @@ import {
   atualizarVencimentoAsaas,
   conectarAsaas,
   desconectarAsaas,
+  type SaudeAsaas,
   type StatusAsaas,
 } from "@/app/(app)/asaas-actions";
+import { AvisoSaudeAsaas } from "@/components/asaas/AvisoSaudeAsaas";
 
 /**
  * Conta Asaas do petshop: cola a chave de API e o BubblePet passa a gerar
  * Pix, boleto, link de pagamento e mensalidade recorrente. O webhook avisa
  * quando o cliente paga e o valor entra no Caixa sozinho.
  */
-export function AsaasCard({ status }: { status: StatusAsaas }) {
+export function AsaasCard({ status, saude = null }: { status: StatusAsaas; saude?: SaudeAsaas }) {
   const [isPending, startTransition] = useTransition();
   const [chave, setChave] = useState("");
   const [dias, setDias] = useState(String(status.conectado ? status.diasVencimento : 3));
@@ -141,13 +143,9 @@ export function AsaasCard({ status }: { status: StatusAsaas }) {
                 {status.contaEmail ? `${status.contaEmail} · ` : ""}desde{" "}
                 {DateTime.fromISO(status.conectadoEm).setZone("America/Sao_Paulo").toFormat("dd/LL/yyyy")}
               </span>
-              {!status.webhookAtivo && (
-                <span className="text-xs text-[#8a5a00]">
-                  Aviso de pagamento (webhook) não registrado. Conecte de novo pelo app publicado.
-                </span>
-              )}
             </div>
           </div>
+          <AvisoSaudeAsaas saude={saude} />
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex w-40 flex-col gap-1.5">
               <Label htmlFor="asaas-dias-2">Vencimento (dias)</Label>

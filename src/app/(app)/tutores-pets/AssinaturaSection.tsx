@@ -251,6 +251,7 @@ export function AssinaturaSection({
         toast.error(result.error);
       } else {
         toast.success("Valor do plano atualizado para este pet.");
+        if (result.aviso) toast.warning(result.aviso, { duration: 10000 });
         setEditandoPreco(false);
         void carregar();
       }
@@ -291,6 +292,7 @@ export function AssinaturaSection({
         return;
       }
       toast.success("Pet incluído no plano. Os banhos do mês agora são divididos entre eles.");
+      if (result.aviso) toast.warning(result.aviso, { duration: 10000 });
       setAdicionando(false);
       setPetAdicional("");
       setPrecoAdicional("");
@@ -310,6 +312,7 @@ export function AssinaturaSection({
         return;
       }
       toast.success("Pet retirado do plano.");
+      if (result.aviso) toast.warning(result.aviso, { duration: 10000 });
       void carregar();
       onAlterado?.();
     });

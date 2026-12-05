@@ -9,6 +9,7 @@ import {
   cifrar,
   decifrar,
   reais,
+  tokenAleatorio,
   type AmbienteAsaas,
   type ConexaoAsaas,
   type PagamentoAsaas,
@@ -369,3 +370,105 @@ export async function pararAssinaturaAsaas(petshopId: string, assinaturaId: stri
 }
 
 export { cifrar };
+
+// --- Valor da mensalidade --------------------------------------------------
+
+/** Mensalidade do plano do pet: valor combinado (ou o do plano) + pets adicionais. */
+export async function valorMensalidade(petshopId: string, assinaturaId: string): Promise<number | null> {
+  const { data: a } = await createAdminClient()
+    .from("assinaturas")
+    .select("preco_centavos, planos(preco_centavos), assinatura_pets_adicionais(preco_centavos)")
+    .eq("id", assinaturaId)
+    .eq("petshop_id", petshopId)
+    .maybeSingle();
+  if (!a) return null;
+  const plano = a.planos as unknown as { preco_centavos: number } | null;
+  const adicionais = (a.assinatura_pets_adicionais as { preco_centavos: number }[] | null) ?? [];
+  return (a.preco_centavos ?? plano?.preco_centavos ?? 0) + adicionais.reduce((s, x) => s + x.preco_centavos, 0);
+}
+
+/**
+ * Depois de mudar o valor do plano do pet (preço, pet adicional, preço do
+ * plano): leva o valor novo pra assinatura do Asaas, inclusive para as
+ * mensalidades já geradas e ainda não pagas. Devolve um aviso se não deu
+ * (a mudança aqui no BubblePet já foi salva), ou null.
+ */
+export async function atualizarValorAssinaturaAsaas(petshopId: string, assinaturaId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data: a } = await admin
+    .from("assinaturas")
+    .select("asaas_subscription_id, asaas_ambiente")
+    .eq("id", assinaturaId)
+    .eq("petshop_id", petshopId)
+    .maybeSingle();
+  if (!a?.asaas_subscription_id) return null;
+
+  const valor = await valorMensalidade(petshopId, assinaturaId);
+  if (valor == null) return null;
+  if (valor < 500) return "No Asaas a mensalidade continua com o valor antigo: o mínimo lá é R$ 5,00.";
+  const conta = await contaDoPetshop(petshopId).catch(() => null);
+  if (!conta || conta.ambiente !== a.asaas_ambiente) {
+    return "Conecte de novo a conta do Asaas para atualizar o valor da mensalidade lá.";
+  }
+  try {
+    await asaas(conta, "PUT", `/subscriptions/${a.asaas_subscription_id}`, {
+      value: reais(valor),
+      updatePendingPayments: true,
+    });
+  } catch (e) {
+    return `O valor não foi atualizado no Asaas: ${e instanceof ErroAsaas ? e.message : "tente de novo."}`;
+  }
+  // As mensalidades em aberto mudaram de valor lá; o Pix antigo não vale mais.
+  await admin
+    .from("cobrancas")
+    .update({ valor_centavos: valor, pix_copia_cola: null, atualizado_em: new Date().toISOString() })
+    .eq("petshop_id", petshopId)
+    .eq("asaas_subscription_id", a.asaas_subscription_id)
+    .in("status", ["pendente", "vencido"]);
+  return null;
+}
+
+// --- Saúde do webhook ------------------------------------------------------
+
+export type SaudeWebhook = "ok" | "pausado" | "desligado" | "ausente" | "indisponivel";
+
+/** Situação real do webhook no Asaas: o Asaas pausa a fila depois de falhas seguidas. */
+export async function saudeWebhook(conta: ContaAsaas): Promise<SaudeWebhook> {
+  if (!conta.webhookId) return "ausente";
+  try {
+    const w = await asaas<{ enabled?: boolean; interrupted?: boolean }>(conta, "GET", `/webhooks/${conta.webhookId}`);
+    if (w.interrupted) return "pausado";
+    if (w.enabled === false) return "desligado";
+    return "ok";
+  } catch (e) {
+    if (e instanceof ErroAsaas && e.status === 404) return "ausente";
+    return "indisponivel";
+  }
+}
+
+/**
+ * Reativa a fila do webhook (pausada ou desligada) ou, se ele sumiu, cadastra
+ * um novo com token novo. Devolve um aviso quando não dá daqui (app local).
+ */
+export async function consertarWebhook(petshopId: string): Promise<{ aviso?: string }> {
+  const conta = await contaDoPetshop(petshopId);
+  if (!conta) throw new ErroAsaas("Conecte a conta do Asaas em Configurações › Pagamentos.", 400);
+  const saude = await saudeWebhook(conta);
+  if (saude === "ok") return {};
+  if (saude === "pausado" || saude === "desligado") {
+    await asaas(conta, "PUT", `/webhooks/${conta.webhookId}`, { enabled: true, interrupted: false });
+    return {};
+  }
+  if (saude === "indisponivel") throw new ErroAsaas("Não foi possível falar com o Asaas. Tente de novo em instantes.", 0);
+
+  const admin = createAdminClient();
+  const { data } = await admin.from("petshop_asaas").select("conta_email").eq("petshop_id", petshopId).maybeSingle();
+  const token = tokenAleatorio();
+  const webhook = await registrarWebhook(conta, petshopId, token, data?.conta_email ?? "", null);
+  if (!webhook.id) return { aviso: webhook.aviso };
+  await admin
+    .from("petshop_asaas")
+    .update({ webhook_id: webhook.id, webhook_token: token, atualizado_em: new Date().toISOString() })
+    .eq("petshop_id", petshopId);
+  return {};
+}
