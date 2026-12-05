@@ -7,7 +7,6 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { enviarMensagemWhatsapp } from "@/lib/whatsapp";
-import { formatCentavos } from "@/lib/currency";
 import { lerAdicionais, somaAdicionais } from "@/lib/adicionais";
 import { doBanco, somaServicosExtras } from "@/lib/servicos-extras";
 import {
@@ -29,6 +28,7 @@ import {
   type CobrancaCriada,
 } from "@/lib/asaas/conta";
 import { sincronizarCobrancas } from "@/lib/asaas/webhook";
+import { textoCobranca } from "@/lib/asaas/avisos";
 
 type ActionResult = { error: string } | { success: true; aviso?: string };
 
@@ -281,15 +281,14 @@ export async function enviarCobrancaWhatsapp(cobrancaId: string): Promise<Action
   const tutor = c.tutores as unknown as { nome: string; telefone: string | null } | null;
   if (!tutor?.telefone) return { error: "O tutor não tem WhatsApp cadastrado." };
 
-  const primeiroNome = tutor.nome.split(" ")[0];
-  const vence = c.vencimento ? DateTime.fromISO(c.vencimento).toFormat("dd/LL") : null;
-  const texto = [
-    `Oi, ${primeiroNome}! Segue a cobrança de *${c.descricao ?? "atendimento"}*: *${formatCentavos(c.valor_centavos)}*${vence ? `, vence em ${vence}` : ""}.`,
-    c.invoice_url ? `💳 Pague por Pix, boleto ou cartão: ${c.invoice_url}` : "",
-    c.pix_copia_cola ? "O código Pix copia e cola vai na próxima mensagem." : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const texto = textoCobranca({
+    tutorNome: tutor.nome,
+    descricao: c.descricao,
+    valorCentavos: c.valor_centavos,
+    vencimento: c.vencimento,
+    invoiceUrl: c.invoice_url,
+    temPix: !!c.pix_copia_cola,
+  });
   const envio = await enviarMensagemWhatsapp({
     petshopId,
     tutorId: c.tutor_id,
@@ -368,7 +367,7 @@ export async function ativarMensalidadeAsaas(
     });
     const { error } = await createAdminClient()
       .from("assinaturas")
-      .update({ asaas_subscription_id: sub.id, asaas_ambiente: r.conta.ambiente })
+      .update({ asaas_subscription_id: sub.id, asaas_ambiente: r.conta.ambiente, asaas_desde: proximoVencimento })
       .eq("id", a.id)
       .eq("petshop_id", petshopId);
     if (error) {

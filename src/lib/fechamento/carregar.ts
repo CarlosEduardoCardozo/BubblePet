@@ -74,7 +74,7 @@ async function carregarAssinaturasAtivas(
     let query = supabase
       .from("assinaturas")
       .select(
-        "id, inicio, preco_centavos, asaas_subscription_id, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
+        "id, inicio, preco_centavos, asaas_subscription_id, asaas_desde, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
       )
       .eq("petshop_id", petshopId)
       .eq("status", "ativa");
@@ -92,6 +92,7 @@ async function carregarAssinaturasAtivas(
     ativas.push({
       id: row.id,
       cobradaNoAsaas: !!row.asaas_subscription_id,
+      asaasDesde: row.asaas_desde ?? null,
       pet,
       plano: {
         nome: plano.nome,
@@ -188,6 +189,17 @@ function descricaoSaldo(f: { competencia: string; periodo_inicio: string | null;
 }
 
 /**
+ * A mensalidade desse mês é cobrada pela assinatura do Asaas? Só a partir do
+ * mês do primeiro vencimento lá; os meses antes continuam no extrato. Sem a
+ * data (assinaturas antigas), vale pra todos os meses.
+ */
+function cobradaNoAsaasEm(a: AssinaturaAtiva, competencia: string): boolean {
+  if (!a.cobradaNoAsaas) return false;
+  if (!a.asaasDesde) return true;
+  return competencia.slice(0, 7) >= a.asaasDesde.slice(0, 7);
+}
+
+/**
  * O que ainda não foi cobrado até `corte`, por cliente: todo banho realizado
  * que não está em nenhum extrato enviado/pago (os que estão no rascunho do
  * cliente entram de novo, pra recalcular) + a mensalidade da competência dos
@@ -271,7 +283,7 @@ export async function carregarPendencias(
   const fechamentos = calcularFechamentos({
     agendamentos: paraAgendamentos(ags as LinhaAgendamento[] | null),
     // Mensalidade cobrada pela assinatura recorrente do Asaas não entra no extrato.
-    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id) && !a.cobradaNoAsaas),
+    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id) && !cobradaNoAsaasEm(a, opts.competencia)),
     competencia: opts.competencia,
   });
 
