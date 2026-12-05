@@ -4,6 +4,7 @@ import { semPermissao } from "@/lib/acesso";
 import { revalidatePath } from "next/cache";
 import { DateTime } from "luxon";
 import { createClient } from "@/lib/supabase/server";
+import { pararAssinaturaAsaas } from "@/lib/asaas/conta";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { mensagemErroBanco } from "@/lib/db-errors";
 
@@ -120,6 +121,13 @@ export async function cancelarAssinatura(
   const bloqueio = await semPermissao("clientes");
   if (bloqueio) return bloqueio;
   const supabase = await createClient();
+  const petshopId = await getCurrentPetshopId(supabase);
+  // Mensalidade cobrada pelo Asaas: para a recorrência lá também.
+  try {
+    await pararAssinaturaAsaas(petshopId, assinaturaId);
+  } catch {
+    return { error: "Não foi possível parar a cobrança recorrente no Asaas. Tente de novo." };
+  }
   const { error } = await supabase
     .from("assinaturas")
     .update({ status: "cancelada" })

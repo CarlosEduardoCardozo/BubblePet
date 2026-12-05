@@ -41,7 +41,7 @@ export default async function FinanceiroPage({
       supabase
         .from("fechamentos")
         .select(
-          "id, tutor_id, total_centavos, status, itens, enviado_em, pago_em, periodo_inicio, periodo_fim, tutores(nome, telefone), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)"
+          "id, tutor_id, total_centavos, valor_pago_centavos, saldo_levado_para, status, itens, enviado_em, pago_em, periodo_inicio, periodo_fim, tutores(nome, telefone), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)"
         )
         .eq("competencia", competencia)
         .order("criado_em", { ascending: false }),
@@ -100,13 +100,17 @@ export default async function FinanceiroPage({
 
   const fechamentos: FechamentoRow[] = (rows ?? []).map((r) => {
     const tutor = um(r.tutores as Um<{ nome: string; telefone: string }>);
-    const itens = (r.itens as { tipo: string }[]) ?? [];
+    const itens = (r.itens as { tipo: string; petNome?: string; valorCentavos?: number }[]) ?? [];
     return {
       id: r.id,
       tutorId: r.tutor_id,
       tutorNome: tutor?.nome ?? "Cliente",
       tutorTelefone: tutor?.telefone ?? "",
       totalCentavos: r.total_centavos,
+      valorPagoCentavos: r.status === "pago" ? (r.valor_pago_centavos ?? r.total_centavos) : null,
+      saldoLevado: !!r.saldo_levado_para,
+      saldoAnteriorCentavos: itens.filter((i) => i.tipo === "saldo").reduce((s, i) => s + (i.valorCentavos ?? 0), 0),
+      petNomes: Array.from(new Set(itens.flatMap((i) => (i.petNome ?? "").split(", ")).filter(Boolean))),
       status: r.status as "aberto" | "pago",
       servicos: itens.filter((i) => i.tipo === "servico").length,
       mensalidades: itens.filter((i) => i.tipo === "mensalidade").length,
@@ -129,7 +133,7 @@ export default async function FinanceiroPage({
 
   const { data: fiscal } = await supabase.from("petshop_fiscal").select("liberado, habilita_nfse, sincronizado_em").maybeSingle();
   const totais = totalizar(base.fechamentos);
-  const recebido = fechamentos.filter((f) => f.status === "pago").reduce((s, f) => s + f.totalCentavos, 0);
+  const recebido = fechamentos.filter((f) => f.status === "pago").reduce((s, f) => s + (f.valorPagoCentavos ?? f.totalCentavos), 0);
 
   return (
     <FinanceiroView

@@ -14,7 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { FormSelect } from "@/components/shared/FormSelect";
 import { formatPhoneBR } from "@/lib/phone";
+import { OPCOES_LEVA_TRAZ } from "@/lib/leva-traz";
 import { createTutor, updateTutor } from "./actions";
 import type { Tutor } from "./TutoresTable";
 
@@ -22,10 +24,12 @@ export function TutorSheet({
   open,
   onOpenChange,
   tutor,
+  rotas = [],
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tutor?: Tutor | null;
+  rotas?: { id: string; nome: string }[];
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +114,74 @@ export function TutorSheet({
               placeholder="Preferências, como chegar, quem busca o pet..."
             />
           </div>
+
+          <fieldset className="flex flex-col gap-3 rounded-xl border border-border px-3 pb-3 pt-2">
+            <legend className="px-1 text-sm font-medium">
+              Endereço <span className="font-normal text-muted-foreground">(para o leva e traz)</span>
+            </legend>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="endereco">Rua e número</Label>
+              <Input
+                id="endereco"
+                name="endereco"
+                autoComplete="street-address"
+                maxLength={200}
+                placeholder="Rua das Flores, 120"
+                defaultValue={tutor?.endereco ?? undefined}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bairro">Bairro</Label>
+                <Input id="bairro" name="bairro" maxLength={80} defaultValue={tutor?.bairro ?? undefined} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cidade">Cidade</Label>
+                <Input id="cidade" name="cidade" maxLength={80} defaultValue={tutor?.cidade ?? undefined} />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="complemento">Complemento</Label>
+              <Input
+                id="complemento"
+                name="complemento"
+                maxLength={80}
+                placeholder="Apto 302, bloco B"
+                defaultValue={tutor?.complemento ?? undefined}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="referencia">Ponto de referência</Label>
+              <Input
+                id="referencia"
+                name="referencia"
+                maxLength={200}
+                placeholder="Portão verde, ao lado da padaria"
+                defaultValue={tutor?.referencia ?? undefined}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="leva_traz_padrao">Usa leva e traz?</Label>
+              <FormSelect
+                id="leva_traz_padrao"
+                name="leva_traz_padrao"
+                defaultValue={tutor?.leva_traz_padrao ?? "nao"}
+                options={OPCOES_LEVA_TRAZ.map((o) => ({ value: o.valor || "nao", label: o.label }))}
+              />
+              <span className="text-xs text-muted-foreground">Já vem marcado quando você agenda um pet deste cliente.</span>
+            </div>
+            {rotas.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rota_id">Rota</Label>
+                <FormSelect
+                  id="rota_id"
+                  name="rota_id"
+                  defaultValue={tutor?.rota_id ?? "auto"}
+                  options={[{ value: "auto", label: "Pela rota do bairro" }, ...rotas.map((r) => ({ value: r.id, label: r.nome }))]}
+                />
+              </div>
+            )}
+          </fieldset>
           {error && (
             <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}

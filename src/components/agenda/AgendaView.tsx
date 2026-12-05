@@ -3,7 +3,7 @@
 import { doBanco, type ServicoExtra } from "@/lib/servicos-extras";
 import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { DateTime } from "luxon";
-import { Plus, Gift, SlidersHorizontal, PawPrint } from "lucide-react";
+import { Plus, Gift, SlidersHorizontal, PawPrint, Truck } from "lucide-react";
 import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
@@ -27,7 +27,9 @@ import { AgendamentoDetailSheet } from "./AgendamentoDetailSheet";
 import { MiniCalendar } from "./MiniCalendar";
 import { HorariosDisponiveis } from "./HorariosDisponiveis";
 import { AgendaFilters, EMPTY_FILTERS, type AgendaFiltersState } from "./AgendaFilters";
-import { AgendaToolbar, type AgendaViewType } from "./AgendaToolbar";
+import { AgendaToolbar, type AgendaModo, type AgendaViewType } from "./AgendaToolbar";
+import { AgendaDiaLista } from "./AgendaDiaLista";
+import type { MapaBairros, Rota } from "@/lib/rotas";
 import { nomeFeriado } from "@/lib/feriados-br";
 import { horarioDoDia, ZONE, type HorarioFuncionamento } from "@/lib/agenda/slots";
 import { moverAgendamento } from "@/app/(app)/agenda/actions";
@@ -37,6 +39,7 @@ import { lembretesDoAgendamento, type AvisosConfig } from "@/lib/avisos";
 import { CancelarDiaDialog } from "./CancelarDiaDialog";
 import type { ChegadaInicial } from "./ChegadaBloco";
 import type { NotaResumo } from "@/components/fiscal/NotaStatus";
+import { COLUNAS_TRANSPORTE, lerLevaTraz, lerTransporte, type LevaTraz, type Transporte } from "@/lib/leva-traz";
 
 // Cores e rótulos moram em src/lib/agendamento.ts (módulo simples, usado
 // também por server components); re-exportados aqui pelos imports antigos.
@@ -88,6 +91,18 @@ export type AgendamentoEvent = {
   chegada: ChegadaInicial;
   /** Notas fiscais (NFS-e) emitidas para este atendimento. */
   notas: NotaResumo[];
+  /** Bairro e rota escolhida do tutor (agrupar por rota). */
+  tutorBairro: string | null;
+  tutorCidade: string | null;
+  tutorRotaId: string | null;
+  /** Rota escolhida neste atendimento (null = a do cliente). */
+  rotaId: string | null;
+  /** Série de que faz parte (null = avulso). */
+  recorrenciaId: string | null;
+  /** Leva e traz: o que o motorista faz e por onde ele já passou. */
+  levaTraz: LevaTraz | null;
+  transporte: Transporte;
+  midiasMotorista: { id: string; caminho: string; tipo: "foto" | "video"; momento: "busca" | "entrega" }[];
 };
 
 function hm(valor: string): { hour: number; minute: number } {
@@ -125,19 +140,27 @@ export function AgendaView({
   servicos,
   horario,
   whatsappConectado,
+  asaasConectado = false,
   avisos,
   petshopId,
   fiscalServico = false,
+  rotas = [],
+  mapaBairros = {},
+  podeConfigurarRotas = false,
 }: {
   pets: PetOption[];
   tutores: TutorOption[];
   servicos: ServicoOption[];
   horario: HorarioFuncionamento;
   whatsappConectado: boolean;
+  asaasConectado?: boolean;
   avisos: AvisosConfig;
   petshopId: string;
   /** Módulo fiscal com nota de serviço pronta: mostra o botão no atendimento. */
   fiscalServico?: boolean;
+  rotas?: Rota[];
+  mapaBairros?: MapaBairros;
+  podeConfigurarRotas?: boolean;
 }) {
   const calendarRef = useRef<FullCalendar>(null);
   const [events, setEvents] = useState<AgendamentoEvent[]>([]);
@@ -151,6 +174,9 @@ export function AgendaView({
   const [painelAberto, setPainelAberto] = useState(true);
   const [viewTitle, setViewTitle] = useState("");
   const [viewType, setViewType] = useState<AgendaViewType>("timeGridWeek");
+  // Lista e Rotas mostram o dia em cartões (o calendário fica escondido no modo dia).
+  const [modoDia, setModoDia] = useState<"lista" | "rotas" | null>(null);
+  const [diaVisivel, setDiaVisivel] = useState<string>(() => DateTime.now().setZone(ZONE).toISODate()!);
   const rangeRef = useRef<{ start: Date; end: Date } | null>(null);
 
   // No celular a semana inteira não cabe: abre no dia.
@@ -166,7 +192,7 @@ export function AgendaView({
     const { data, error } = await supabase
       .from("agendamentos")
       .select(
-        "id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)"
+        `id, inicio, fim, status, observacoes, pet_id, servico_id, origem_plano, valor_centavos, adicionais, servicos_extras, pago_em, fechamento_id, avisos, pets(nome, tutores(nome, bairro, cidade, rota_id)), servicos(nome), fechamentos(status, enviado_em), agendamento_chegada(condicoes, observacao, mostrar_tutor), agendamento_midias(id, caminho, tipo, criado_em, momento), leva_traz, rota_id, recorrencia_id, agendamento_transporte(${COLUNAS_TRANSPORTE}), notas_fiscais(id, tipo, status, numero, url_pdf, mensagem, criado_em)`
       )
       .gte("inicio", start.toISOString())
       .lt("inicio", end.toISOString())
@@ -182,7 +208,7 @@ export function AgendaView({
       (data ?? []).map((row) => {
         const pet = row.pets as unknown as {
           nome: string;
-          tutores: { nome: string } | null;
+          tutores: { nome: string; bairro: string | null; cidade: string | null; rota_id: string | null } | null;
         } | null;
         const servico = row.servicos as unknown as { nome: string } | null;
         const fechamento = row.fechamentos as unknown as { status: string; enviado_em: string | null } | null;
@@ -193,7 +219,17 @@ export function AgendaView({
           observacao: string | null;
           mostrar_tutor: boolean;
         } | null;
-        const midias = ((row.agendamento_midias as unknown as { id: string; caminho: string; tipo: "foto" | "video"; criado_em: string }[]) ?? []).slice();
+        const todasMidias = ((row.agendamento_midias as unknown as {
+          id: string;
+          caminho: string;
+          tipo: "foto" | "video";
+          criado_em: string;
+          momento: "chegada" | "busca" | "entrega";
+        }[]) ?? [])
+          .slice()
+          .sort((a, b) => a.criado_em.localeCompare(b.criado_em));
+        const midias = todasMidias.filter((m) => m.momento === "chegada");
+        const transporteBruto = row.agendamento_transporte as unknown;
         return {
           id: row.id,
           status: row.status as AgendamentoStatus,
@@ -203,6 +239,11 @@ export function AgendaView({
           petId: row.pet_id,
           petNome: pet?.nome ?? "",
           tutorNome: pet?.tutores?.nome ?? "",
+          tutorBairro: pet?.tutores?.bairro ?? null,
+          tutorRotaId: pet?.tutores?.rota_id ?? null,
+          tutorCidade: pet?.tutores?.cidade ?? null,
+          rotaId: (row.rota_id as string | null) ?? null,
+          recorrenciaId: (row.recorrencia_id as string | null) ?? null,
           servicoId: row.servico_id,
           servicoNome: [servico?.nome ?? "", ...doBanco(row.servicos_extras).map((e) => e.nome)]
             .filter(Boolean)
@@ -219,11 +260,16 @@ export function AgendaView({
             condicoes: chegada?.condicoes ?? [],
             observacao: chegada?.observacao ?? "",
             mostrarTutor: chegada?.mostrar_tutor ?? false,
-            midias: midias
-              .sort((a, b) => a.criado_em.localeCompare(b.criado_em))
-              .map(({ id, caminho, tipo }) => ({ id, caminho, tipo })),
+            midias: midias.map(({ id, caminho, tipo }) => ({ id, caminho, tipo })),
           },
           notas: ((row.notas_fiscais as unknown as NotaResumo[]) ?? []).sort((a, b) => a.criado_em.localeCompare(b.criado_em)),
+          levaTraz: lerLevaTraz(row.leva_traz),
+          transporte: lerTransporte(
+            (Array.isArray(transporteBruto) ? transporteBruto[0] : transporteBruto) as Record<string, unknown> | null
+          ),
+          midiasMotorista: todasMidias
+            .filter((m) => m.momento !== "chegada")
+            .map(({ id, caminho, tipo, momento }) => ({ id, caminho, tipo, momento: momento as "busca" | "entrega" })),
         };
       })
     );
@@ -241,6 +287,7 @@ export function AgendaView({
     });
     setViewTitle(arg.view.title);
     setViewType(arg.view.type as AgendaViewType);
+    setDiaVisivel(DateTime.fromJSDate(arg.start).setZone(ZONE).toISODate()!);
     void carregarEventos(arg.start, arg.end);
   }
 
@@ -309,6 +356,9 @@ export function AgendaView({
             </div>
           )}
         </div>
+        {!!arg.event.extendedProps.levaTraz && (
+          <Truck size={11} className="mt-0.5 shrink-0 text-primary" aria-label="Leva e traz" />
+        )}
         {plano && (
           <PawPrint size={11} className="mt-0.5 shrink-0 text-primary" aria-label="Coberto pelo plano" />
         )}
@@ -459,16 +509,39 @@ export function AgendaView({
         >
           <AgendaToolbar
             title={viewTitle}
-            view={viewType}
             painelAberto={painelAberto}
             onPrev={() => calendarRef.current?.getApi().prev()}
             onNext={() => calendarRef.current?.getApi().next()}
             onToday={() => calendarRef.current?.getApi().today()}
-            onChangeView={(view) => calendarRef.current?.getApi().changeView(view)}
+            view={modoDia ?? viewType}
+            onChangeView={(modo: AgendaModo) => {
+              if (modo === "lista" || modo === "rotas") {
+                setModoDia(modo);
+                calendarRef.current?.getApi().changeView("timeGridDay");
+              } else {
+                setModoDia(null);
+                calendarRef.current?.getApi().changeView(modo);
+                // O calendário volta a aparecer: recalcula o tamanho.
+                setTimeout(() => calendarRef.current?.getApi().updateSize(), 0);
+              }
+            }}
             onTogglePainel={() => setPainelAberto((v) => !v)}
             onCancelarDia={() => setCancelandoDia(true)}
           />
-          <div className="min-h-0 flex-1 p-2 sm:p-3 [&_.fc]:h-full">
+          {modoDia && (
+            <div className="min-h-0 flex-1 p-3">
+              <AgendaDiaLista
+                modo={modoDia}
+                eventos={filteredEvents.filter((e) => DateTime.fromISO(e.inicio).setZone(ZONE).toISODate() === diaVisivel)}
+                rotas={rotas}
+                mapa={mapaBairros}
+                podeConfigurarRotas={podeConfigurarRotas}
+                onAbrir={(id) => setDetalheId(id)}
+                onAtualizado={reload}
+              />
+            </div>
+          )}
+          <div className={cn("min-h-0 flex-1 p-2 sm:p-3 [&_.fc]:h-full", modoDia && "hidden")}>
             <FullCalendar
               ref={calendarRef}
               plugins={[timeGridPlugin, interactionPlugin, luxon3Plugin]}
@@ -515,6 +588,7 @@ export function AgendaView({
                   origemPlano: e.origemPlano,
                   servicoNome: e.servicoNome,
                   extras: e.adicionais.length,
+                  levaTraz: e.levaTraz,
                 },
               }))}
             />
@@ -541,6 +615,7 @@ export function AgendaView({
         ocupados={ocupados}
         whatsappConectado={whatsappConectado}
         avisos={avisos}
+        rotas={rotas}
         onSaved={() => {
           setNovoSlot(null);
           reload();
@@ -559,6 +634,9 @@ export function AgendaView({
         petshopId={petshopId}
         whatsappConectado={whatsappConectado}
         fiscalServico={fiscalServico}
+        asaasConectado={asaasConectado}
+        rotas={rotas}
+        mapaBairros={mapaBairros}
         onAtualizado={reload}
         onChanged={() => {
           setDetalheId(null);

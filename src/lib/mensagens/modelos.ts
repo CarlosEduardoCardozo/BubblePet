@@ -14,7 +14,11 @@ export type TipoModelo =
   | "retorno"
   | "plano_sobrando"
   | "pet_pronto"
-  | "fidelidade";
+  | "fidelidade"
+  | "leva_traz_a_caminho"
+  | "leva_traz_buscado"
+  | "leva_traz_saiu_entrega"
+  | "leva_traz_entregue";
 
 export type Variavel = { chave: string; descricao: string; exemplo: string };
 
@@ -38,6 +42,12 @@ const V = {
   hora: { chave: "hora", descricao: "Horário", exemplo: "09:00" },
   endereco: { chave: "endereco", descricao: "Endereço do petshop", exemplo: "Rua das Flores, 120" },
   quando: { chave: "quando", descricao: "hoje, amanhã ou daqui a alguns dias", exemplo: "amanhã" },
+  motorista: { chave: "motorista", descricao: "Primeiro nome do motorista", exemplo: "Carlos" },
+  observacao_motorista: {
+    chave: "observacao",
+    descricao: "Observação do motorista (some se ficar em branco)",
+    exemplo: "Obs.: veio com a coleira azul.",
+  },
 } satisfies Record<string, Variavel>;
 
 export const MODELOS: Record<TipoModelo, DefinicaoModelo> = {
@@ -164,6 +174,37 @@ export const MODELOS: Record<TipoModelo, DefinicaoModelo> = {
     padrao:
       "{saudacao}, {tutor}! 🎉\n\nVocê completou {meta} atendimentos aqui no *{petshop}* e ganhou: *{premio}*! 🎁\n\nÉ só avisar no próximo atendimento. Pra marcar: {link_agendar}\n\nObrigado por confiar na gente! 💜",
     obrigatorias: ["premio"],
+  },
+  leva_traz_a_caminho: {
+    titulo: "Leva e traz: motorista a caminho",
+    quando: "Na tela do motorista, quando ele sai para buscar o pet (se o aviso estiver ligado para o pet).",
+    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista],
+    padrao: "{saudacao}, {tutor}! 🚐\n\nO {motorista} do *{petshop}* já está a caminho para buscar o *{pet}*. Deixa ele prontinho? 🐾",
+    obrigatorias: ["pet"],
+  },
+  leva_traz_buscado: {
+    titulo: "Leva e traz: pet a caminho do petshop",
+    quando: "Na tela do motorista, quando ele busca o pet. Se tiver foto, ela vai junto.",
+    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista, V.observacao_motorista],
+    padrao: "{tutor}, o *{pet}* já está com a gente e a caminho do *{petshop}*! 🚐💜\n{observacao}",
+    obrigatorias: ["pet"],
+  },
+  leva_traz_saiu_entrega: {
+    titulo: "Leva e traz: saiu para entrega",
+    quando: "Na tela do motorista, quando o pet sai do petshop de volta para casa.",
+    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista],
+    padrao: "{saudacao}, {tutor}! 🐾\n\nO *{pet}* está cheiroso e já saiu para a entrega. Daqui a pouco ele chega aí! 🚐",
+    obrigatorias: ["pet"],
+  },
+  leva_traz_entregue: {
+    titulo: "Leva e traz: pet entregue",
+    quando: "Na tela do motorista, quando o pet é entregue. Se tiver foto, ela vai junto.",
+    variaveis: [
+      V.saudacao, V.tutor, V.petshop, V.pet, V.motorista, V.observacao_motorista,
+      { chave: "recebido_por", descricao: "Quem recebeu o pet (some se ficar em branco)", exemplo: "Recebido por: Maria" },
+    ],
+    padrao: "{tutor}, o *{pet}* foi entregue! ✅\n{recebido_por}\n{observacao}\n\nObrigado por confiar no *{petshop}*! 💜",
+    obrigatorias: ["pet"],
   },
 };
 

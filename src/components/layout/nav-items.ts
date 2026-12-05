@@ -17,6 +17,8 @@ import {
   GraduationCap,
   ShoppingBag,
   Receipt,
+  QrCode,
+  Truck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Modulo } from "@/lib/permissoes";
@@ -46,6 +48,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
       { href: "/dashboard", label: "Início", icon: LayoutDashboard },
       { href: "/hoje", label: "Hoje", icon: ClipboardList },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },
+      { href: "/motorista", label: "Leva e traz", icon: Truck },
     ],
   },
   {
@@ -69,6 +72,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
     titulo: "Gestão",
     itens: [
       { href: "/financeiro", label: "Financeiro", icon: Landmark },
+      { href: "/financeiro/cobrancas", label: "Cobranças online", icon: QrCode },
       { href: "/caixa", label: "Caixa", icon: Banknote },
       { href: "/fiscal", label: "Notas fiscais", icon: Receipt, somenteFiscal: true },
       { href: "/relatorios", label: "Relatórios", icon: BarChart3 },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { UserPlus, Users } from "lucide-react";
+import { PawPrint, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,7 +72,7 @@ export function NovoClientePet({
 }) {
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
-  const [modo, setModo] = useState<"novo" | "existente">("novo");
+  const [modo, setModo] = useState<"novo" | "existente" | "avulso">("novo");
   const [tutorId, setTutorId] = useState("");
   const [tutorNome, setTutorNome] = useState("");
   const [tutorTelefone, setTutorTelefone] = useState("");
@@ -89,9 +89,10 @@ export function NovoClientePet({
     startTransition(async () => {
       const result = await criarClienteEPet({
         tutorId: modo === "existente" ? tutorId : "",
-        tutorNome,
-        tutorTelefone,
+        tutorNome: modo === "avulso" ? "" : tutorNome,
+        tutorTelefone: modo === "avulso" ? "" : tutorTelefone,
         petNome,
+        avulso: modo === "avulso",
         especie: especie || "cachorro",
         porte,
       });
@@ -138,10 +139,24 @@ export function NovoClientePet({
           >
             <Users size={12} /> Já é cliente
           </button>
+          <button
+            type="button"
+            onClick={() => setModo("avulso")}
+            className={cn(
+              "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+              modo === "avulso" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+            )}
+          >
+            <PawPrint size={12} /> Avulso
+          </button>
         </div>
       </div>
 
-      {modo === "existente" ? (
+      {modo === "avulso" ? (
+        <p className="text-xs text-muted-foreground">
+          Sem cadastro: entra como &quot;Cliente avulso&quot;. O nome do pet é opcional. Depois dá para completar em Clientes e pets.
+        </p>
+      ) : modo === "existente" ? (
         <div className="flex flex-col gap-1.5">
           <Label>Cliente</Label>
           <Combobox
@@ -185,7 +200,9 @@ export function NovoClientePet({
       )}
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="novo_pet_nome">Nome do pet</Label>
+        <Label htmlFor="novo_pet_nome">
+          Nome do pet{modo === "avulso" && <span className="font-normal text-muted-foreground"> (opcional)</span>}
+        </Label>
         <Input
           id="novo_pet_nome"
           value={petNome}

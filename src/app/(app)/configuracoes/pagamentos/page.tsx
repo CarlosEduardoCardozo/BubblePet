@@ -3,6 +3,8 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import type { Caixa, MetodoPagamento } from "@/lib/pagamentos";
 import { CaixasCard } from "./CaixasCard";
 import { MetodosCard } from "./MetodosCard";
+import { AsaasCard } from "./AsaasCard";
+import { statusAsaas } from "@/app/(app)/asaas-actions";
 
 type MetodoRow = Omit<MetodoPagamento, "taxas" | "taxa_fixa_valor"> & {
   taxa_fixa_valor: number | string | null;
@@ -12,7 +14,7 @@ type MetodoRow = Omit<MetodoPagamento, "taxas" | "taxa_fixa_valor"> & {
 export default async function PagamentosPage() {
   const supabase = await createClient();
 
-  const [{ data: petshop, error: erroPetshop }, { data: caixas, error: erroCaixas }, { data: metodos, error: erroMetodos }] =
+  const [{ data: petshop, error: erroPetshop }, { data: caixas, error: erroCaixas }, { data: metodos, error: erroMetodos }, asaas] =
     await Promise.all([
       supabase.from("petshops").select("usa_varios_caixas").single(),
       supabase
@@ -27,6 +29,7 @@ export default async function PagamentosPage() {
         )
         .order("sistema", { ascending: false })
         .order("descricao"),
+      statusAsaas(),
     ]);
 
   if (erroPetshop || erroCaixas || erroMetodos || !petshop) {
@@ -55,6 +58,7 @@ export default async function PagamentosPage() {
         title="Pagamentos"
         description="Caixas e métodos de pagamento, com as taxas e o prazo de recebimento de cada um."
       />
+      <AsaasCard status={asaas} />
       <CaixasCard caixas={(caixas ?? []) as Caixa[]} usaVarios={petshop.usa_varios_caixas} />
       <MetodosCard
         metodos={metodosTela}

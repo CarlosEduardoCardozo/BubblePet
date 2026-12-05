@@ -43,6 +43,8 @@ export type AgendamentoConcluido = {
 
 export type AssinaturaAtiva = {
   id: string;
+  /** Mensalidade cobrada por assinatura recorrente no Asaas (fora do extrato). */
+  cobradaNoAsaas?: boolean;
   pet: { id: string; nome: string; tutor_id: string };
   plano: { nome: string; preco_centavos: number; creditos_mes?: number; servicoNome?: string | null };
   /** Valor combinado pra este pet; null = preço do plano. */
@@ -52,8 +54,11 @@ export type AssinaturaAtiva = {
 };
 
 export type ItemFechamento = {
-  /** "adicional" = extra de um atendimento (mesma data e agendamentoId). */
-  tipo: "servico" | "mensalidade" | "adicional";
+  /**
+   * "adicional" = extra de um atendimento (mesma data e agendamentoId).
+   * "saldo" = o que faltou pagar de um extrato anterior (fechamentoOrigemId).
+   */
+  tipo: "servico" | "mensalidade" | "adicional" | "saldo";
   descricao: string;
   petNome: string;
   /** ISO do atendimento (só serviços). */
@@ -76,6 +81,8 @@ export type ItemFechamento = {
   valorPagoCentavos?: number;
   /** Atendimento do plano que ainda vai acontecer neste mês (só informativo). */
   agendado?: boolean;
+  /** Saldo: extrato de onde veio o valor que faltou pagar. */
+  fechamentoOrigemId?: string;
 };
 
 export type FechamentoTutor = {

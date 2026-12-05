@@ -38,6 +38,7 @@ import { GRUPOS_RECEBIMENTO, grupoDoTipo, type Caixa, type MetodoPagamento } fro
 import { cn } from "@/lib/utils";
 import { LancamentoDialog, type CategoriaOpcao } from "./LancamentoDialog";
 import { cancelarLancamento, marcarRealizado } from "./actions";
+import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
 export type LancamentoRow = {
   id: string;
@@ -132,6 +133,8 @@ export function CaixaView({
   categorias: CategoriaOpcao[];
   usaVariosCaixas: boolean;
 }) {
+  // Pagamento do Asaas entra no caixa sozinho: a lista acompanha.
+  useAtualizarAoPagar();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [novo, setNovo] = useState<{ tipo: "entrada" | "saida"; chave: number } | null>(null);

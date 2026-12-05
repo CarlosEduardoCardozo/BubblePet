@@ -14,7 +14,9 @@ import { enviarMensagemWhatsapp } from "@/lib/whatsapp";
 import { templateFechamento, templateRelatorio } from "@/lib/whatsapp-templates";
 import { DateTime } from "luxon";
 import { hojeISO } from "@/lib/lancamentos";
+import { formatCentavos } from "@/lib/currency";
 import { apagarEntradaDoExtrato, lancarEntrada, reabrirExtrato } from "@/lib/lancamentos-entrada";
+import { contaDoPetshop, criarCobranca, type CobrancaCriada } from "@/lib/asaas/conta";
 
 type ActionResult = { error: string } | { success: true };
 
@@ -110,6 +112,16 @@ export async function gerarFechamentos(
     } else {
       await supabase.from("agendamentos").update({ fechamento_id: null }).eq("fechamento_id", fechamentoId);
     }
+
+    // Mesmo esquema pro saldo de extratos pagos a menos.
+    await supabase
+      .from("fechamentos")
+      .update({ saldo_levado_para: null })
+      .eq("saldo_levado_para", fechamentoId)
+      .not("id", "in", `(${(p.saldoIds.length ? p.saldoIds : ["00000000-0000-0000-0000-000000000000"]).join(",")})`);
+    if (p.saldoIds.length > 0) {
+      await supabase.from("fechamentos").update({ saldo_levado_para: fechamentoId }).in("id", p.saldoIds);
+    }
   }
 
   // Rascunho de quem não tem mais nada a cobrar some (os banhos voltam a
@@ -178,6 +190,8 @@ function um<T>(v: Um<T>): T | undefined {
 export type ResultadoEnvioLote = {
   enviados: number;
   falhas: { tutorNome: string; erro: string }[];
+  /** Enviados com a chave Pix porque não deu pra gerar a cobrança no Asaas (ex.: sem CPF). */
+  semAsaas?: { tutorNome: string; motivo: string }[];
 };
 
 /**
@@ -201,12 +215,32 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
       .in("id", ids.slice(0, 25)),
   ]);
   if (!petshop) return { enviados: 0, falhas: [{ tutorNome: "—", erro: "Petshop não encontrado." }] };
+  // Conta Asaas conectada: cada extrato leva o link de pagamento (Pix, boleto
+  // ou cartão) e o webhook marca como pago sozinho.
+  const contaAsaas = await contaDoPetshop(petshopId);
 
   for (const f of fechamentos ?? []) {
     const tutor = um(f.tutores as Um<{ nome: string; telefone: string }>);
     if (!tutor) continue;
     try {
       const itens = f.itens as ItemFechamento[];
+      let cobranca: CobrancaCriada | null = null;
+      if (contaAsaas && f.status !== "pago" && f.total_centavos >= 500) {
+        try {
+          cobranca = await criarCobranca(contaAsaas, {
+            origem: "extrato",
+            tutorId: f.tutor_id,
+            valorCentavos: f.total_centavos,
+            descricao: `Extrato ${DateTime.fromISO(f.competencia).setLocale("pt-BR").toFormat("LLLL/yyyy")} — ${tutor.nome}`,
+            fechamentoId: f.id,
+          });
+        } catch (e) {
+          (resultado.semAsaas ??= []).push({
+            tutorNome: tutor.nome,
+            motivo: e instanceof Error ? e.message : "Falha no Asaas.",
+          });
+        }
+      }
       const pdf = await renderFechamentoPdf({
         petshop,
         tutor,
@@ -228,6 +262,7 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
           tutorNome: tutor.nome,
           resumo: resumirFechamento(itens),
           chavePix: petshop.chave_pix,
+          linkPagamento: cobranca?.invoiceUrl ?? null,
         }),
       });
       if (!texto.ok) {
@@ -248,6 +283,16 @@ export async function enviarFechamentos(ids: string[]): Promise<ResultadoEnvioLo
       if (!documento.ok) {
         resultado.falhas.push({ tutorNome: tutor.nome, erro: `Texto enviado, PDF falhou: ${documento.erro}` });
         continue;
+      }
+      // 3) O Pix copia e cola sozinho numa mensagem, fácil de copiar.
+      if (cobranca?.pixCopiaCola) {
+        await enviarMensagemWhatsapp({
+          petshopId,
+          tutorId: f.tutor_id,
+          numeroE164: tutor.telefone,
+          tipo: "fechamento",
+          texto: cobranca.pixCopiaCola,
+        });
       }
       await supabase.from("fechamentos").update({ enviado_em: new Date().toISOString() }).eq("id", f.id);
       resultado.enviados += 1;
@@ -270,6 +315,14 @@ export type PagamentoExtrato = {
   parcelas: number;
   /** Dia em que o cliente pagou (yyyy-MM-dd). */
   data: string;
+  /**
+   * Quanto o cliente pagou de fato (centavos). Menos que o total: o que falta
+   * vai pro próximo extrato. Mais: entrou coisa a mais (vai na observação).
+   * Sem valor = pagou o total.
+   */
+  valorCentavos?: number;
+  /** O que foi pago a mais / combinado (vai na descrição do caixa). */
+  observacao?: string;
 };
 
 const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -301,6 +354,13 @@ export async function marcarPago(
   if (pagamento.data > hojeISO()) return { error: "A data do pagamento não pode ser no futuro." };
   const parcelas = Math.trunc(pagamento.parcelas);
   if (!(parcelas >= 1 && parcelas <= 12)) return { error: "Parcelas inválidas." };
+  if (pagamento.valorCentavos != null) {
+    if (!Number.isInteger(pagamento.valorCentavos) || pagamento.valorCentavos <= 0) {
+      return { error: "Informe quanto o cliente pagou." };
+    }
+    if (pagamento.valorCentavos > 1_000_000_00) return { error: "Valor inválido." };
+  }
+  const observacao = (pagamento.observacao ?? "").trim().slice(0, 120);
 
   const petshopId = await getCurrentPetshopId(supabase);
   const { data: fechamento, error: erroFech } = await supabase
@@ -325,13 +385,21 @@ export async function marcarPago(
   const limpeza = await apagarEntradaDoExtrato(supabase, id);
   if ("error" in limpeza) return limpeza;
 
+  const valorPago = pagamento.valorCentavos ?? fechamento.total_centavos;
+  const diferenca = valorPago - fechamento.total_centavos;
+  const nota =
+    diferenca < 0
+      ? `parcial, faltou ${formatCentavos(-diferenca)}`
+      : diferenca > 0
+        ? `+${formatCentavos(diferenca)}${observacao ? ` (${observacao})` : ""}`
+        : observacao;
   const entrada = await lancarEntrada(supabase, {
     petshopId,
-    valorCentavos: fechamento.total_centavos,
+    valorCentavos: valorPago,
     metodoId: pagamento.metodoId,
     parcelas,
     data: pagamento.data,
-    descricao: `Extrato · ${tutor?.nome ?? "Cliente"}`,
+    descricao: `Extrato · ${tutor?.nome ?? "Cliente"}${nota ? ` · ${nota}` : ""}`,
     categoriaId: categoria?.id ?? null,
     caixaId: null,
     origem: "extrato",
@@ -345,6 +413,8 @@ export async function marcarPago(
     .from("fechamentos")
     .update({
       status: "pago",
+      valor_pago_centavos: valorPago === fechamento.total_centavos ? null : valorPago,
+      saldo_levado_para: null,
       // Pago hoje: guarda a hora; outro dia: o meio-dia daquela data.
       pago_em: (pagoEm.hasSame(agora, "day") ? agora : pagoEm.set({ hour: 12 })).toUTC().toISO(),
     })

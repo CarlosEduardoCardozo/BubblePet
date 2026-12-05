@@ -72,7 +72,7 @@ async function carregarAssinaturasAtivas(
   let query = supabase
     .from("assinaturas")
     .select(
-      "id, inicio, preco_centavos, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
+      "id, inicio, preco_centavos, asaas_subscription_id, pets(id, nome, tutor_id), planos(nome, preco_centavos, creditos_mes, servicos(nome)), assinatura_pets_adicionais(preco_centavos, pets(id, nome))"
     )
     .eq("petshop_id", petshopId)
     .eq("status", "ativa");
@@ -88,6 +88,7 @@ async function carregarAssinaturasAtivas(
     if (!pet || !plano) continue;
     ativas.push({
       id: row.id,
+      cobradaNoAsaas: !!row.asaas_subscription_id,
       pet,
       plano: {
         nome: plano.nome,
@@ -152,7 +153,24 @@ export async function carregarBaseFechamento(
   };
 }
 
-export type Pendencia = FechamentoTutor & { agendamentoIds: string[] };
+export type Pendencia = FechamentoTutor & {
+  agendamentoIds: string[];
+  /** Extratos pagos a menos cujo saldo entra neste. */
+  saldoIds: string[];
+};
+
+/** "Saldo do extrato de outubro" (ou "de 05/11 a 20/11" se for do mesmo mês). */
+function descricaoSaldo(f: { competencia: string; periodo_inicio: string | null; periodo_fim: string | null }, competenciaAtual: string): string {
+  if (f.competencia !== competenciaAtual) {
+    return `Saldo do extrato de ${DateTime.fromISO(f.competencia).setLocale("pt-BR").toFormat("LLLL")}`;
+  }
+  if (f.periodo_inicio && f.periodo_fim) {
+    const i = DateTime.fromISO(f.periodo_inicio).toFormat("dd/LL");
+    const fim = DateTime.fromISO(f.periodo_fim).toFormat("dd/LL");
+    return `Saldo do extrato ${i === fim ? `de ${i}` : `de ${i} a ${fim}`}`;
+  }
+  return "Saldo do extrato anterior";
+}
 
 /**
  * O que ainda não foi cobrado até `corte`, por cliente: todo banho realizado
@@ -179,7 +197,21 @@ export async function carregarPendencias(
       : agsQuery.is("fechamento_id", null);
 
   const { fim: fimMes } = intervaloCompetencia(opts.competencia);
-  const [{ data: ags }, ativas, tutores, { data: congelados }, { data: futuros }] = await Promise.all([
+  // Extratos pagos a menos: o que faltou entra no próximo extrato do cliente,
+  // até quitar. Os que já foram pra um rascunho entram de novo (recalcula).
+  let saldosQuery = supabase
+    .from("fechamentos")
+    .select("id, tutor_id, competencia, itens, total_centavos, valor_pago_centavos, periodo_inicio, periodo_fim")
+    .eq("petshop_id", petshopId)
+    .eq("status", "pago")
+    .not("valor_pago_centavos", "is", null)
+    .lte("competencia", opts.competencia);
+  saldosQuery =
+    opts.rascunhoIds.length > 0
+      ? saldosQuery.or(`saldo_levado_para.is.null,saldo_levado_para.in.(${opts.rascunhoIds.join(",")})`)
+      : saldosQuery.is("saldo_levado_para", null);
+
+  const [{ data: ags }, ativas, tutores, { data: congelados }, { data: futuros }, { data: saldos }] = await Promise.all([
     agsQuery,
     carregarAssinaturasAtivas(supabase, petshopId, fimCompetencia),
     carregarTutores(supabase, petshopId),
@@ -199,6 +231,7 @@ export async function carregarPendencias(
       .in("status", ["agendado", "confirmado"])
       .gte("inicio", opts.corte)
       .lt("inicio", fimMes),
+    saldosQuery,
   ]);
 
   const jaCobradas = new Set<string>();
@@ -211,7 +244,8 @@ export async function carregarPendencias(
 
   const fechamentos = calcularFechamentos({
     agendamentos: paraAgendamentos(ags as LinhaAgendamento[] | null),
-    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id)),
+    // Mensalidade cobrada pela assinatura recorrente do Asaas não entra no extrato.
+    assinaturas: ativas.filter((a) => !jaCobradas.has(a.id) && !a.cobradaNoAsaas),
     competencia: opts.competencia,
   });
 
@@ -229,13 +263,44 @@ export async function carregarPendencias(
     itens: f.itens.filter((i) => i.cobertoPlano),
   }));
 
+  // Saldo de extrato anterior: linha própria, no começo do extrato.
+  const saldosPorTutor = new Map<string, { itens: ItemFechamento[]; ids: string[] }>();
+  for (const f of saldos ?? []) {
+    const restante = f.total_centavos - (f.valor_pago_centavos ?? f.total_centavos);
+    if (restante <= 0) continue;
+    const atual = saldosPorTutor.get(f.tutor_id) ?? { itens: [], ids: [] };
+    atual.itens.push({
+      tipo: "saldo",
+      descricao: descricaoSaldo(f, opts.competencia),
+      // Só pra busca por pet no Financeiro: o resumo não agrupa saldo por pet.
+      petNome: Array.from(
+        new Set(((f.itens as ItemFechamento[]) ?? []).map((i) => i.petNome).filter(Boolean))
+      ).join(", "),
+      valorCentavos: restante,
+      fechamentoOrigemId: f.id,
+    });
+    atual.ids.push(f.id);
+    saldosPorTutor.set(f.tutor_id, atual);
+  }
+  for (const tutorId of saldosPorTutor.keys()) {
+    if (!fechamentos.some((f) => f.tutorId === tutorId)) fechamentos.push({ tutorId, itens: [], totalCentavos: 0 });
+  }
+
   return {
     pendencias: fechamentos.map((f) => {
       const agendamentoIds = Array.from(
         new Set(f.itens.flatMap((i) => (i.agendamentoId ? [i.agendamentoId] : [])))
       );
       const futurosDoTutor = itensFuturos.find((x) => x.tutorId === f.tutorId)?.itens ?? [];
-      return { ...f, itens: [...f.itens, ...futurosDoTutor], agendamentoIds };
+      const saldo = saldosPorTutor.get(f.tutorId);
+      const saldoCentavos = (saldo?.itens ?? []).reduce((s, i) => s + i.valorCentavos, 0);
+      return {
+        ...f,
+        itens: [...(saldo?.itens ?? []), ...f.itens, ...futurosDoTutor],
+        totalCentavos: f.totalCentavos + saldoCentavos,
+        agendamentoIds,
+        saldoIds: saldo?.ids ?? [],
+      };
     }),
     tutores,
   };

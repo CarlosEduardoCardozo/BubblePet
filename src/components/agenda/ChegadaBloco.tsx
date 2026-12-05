@@ -74,6 +74,7 @@ export function ChegadaBloco({
       .from("agendamento_midias")
       .select("id, caminho, tipo")
       .eq("agendamento_id", agendamentoId)
+      .eq("momento", "chegada")
       .order("criado_em");
     if (data) setMidias(data as MidiaChegada[]);
     return data?.length ?? 0;
