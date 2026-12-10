@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
-import { Plus, PawPrint, Pencil, Trash2, SearchX, Users } from "lucide-react";
+import { ClipboardList, Plus, PawPrint, Pencil, Trash2, SearchX, Users } from "lucide-react";
 import {
   Table,
   TableHeader,
@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { formatPhoneBR } from "@/lib/phone";
 import { TutorSheet } from "./TutorSheet";
 import { PetsSheet } from "./PetsSheet";
+import { PreAtendimentoSheet, type FichaResumo } from "./PreAtendimentoSheet";
 import { deleteTutor } from "./actions";
 
 const ZONE = "America/Sao_Paulo";
@@ -93,6 +94,7 @@ export function TutoresTable({
   totalPages,
   planos,
   rotas = [],
+  fichas = [],
 }: {
   tutores: Tutor[];
   totalTutores: number;
@@ -102,7 +104,9 @@ export function TutoresTable({
   totalPages: number;
   planos: PlanoOption[];
   rotas?: { id: string; nome: string }[];
+  fichas?: FichaResumo[];
 }) {
+  const [preAtendimentoAberto, setPreAtendimentoAberto] = useState(false);
   const [formTarget, setFormTarget] = useState<"new" | string | null>(null);
   const [petsTutorId, setPetsTutorId] = useState<string | null>(null);
   const [deletingTutorId, setDeletingTutorId] = useState<string | null>(null);
@@ -140,9 +144,14 @@ export function TutoresTable({
         title="Clientes e pets"
         description={subtitulo}
         action={
-          <Button onClick={() => setFormTarget("new")}>
-            <Plus size={16} /> Novo cliente
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setPreAtendimentoAberto(true)}>
+              <ClipboardList size={16} /> Pré-atendimento
+            </Button>
+            <Button onClick={() => setFormTarget("new")}>
+              <Plus size={16} /> Novo cliente
+            </Button>
+          </div>
         }
       />
 
@@ -291,6 +300,8 @@ export function TutoresTable({
           planos={planos}
         />
       )}
+
+      <PreAtendimentoSheet open={preAtendimentoAberto} onOpenChange={setPreAtendimentoAberto} fichas={fichas} />
 
       <ConfirmDialog
         open={!!deletingTutorId}
