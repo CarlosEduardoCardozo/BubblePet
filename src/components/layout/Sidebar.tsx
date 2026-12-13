@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, PawPrint } from "lucide-react";
@@ -10,23 +10,43 @@ import { NAV_GRUPOS, type MenuAcesso } from "./nav-items";
 
 const CHAVE_GRUPOS = "bubblepet:menu-grupos";
 
+type EstadoGrupos = Record<string, boolean>;
+
+const VAZIO: EstadoGrupos = {};
+const ouvintes = new Set<() => void>();
+let cacheBruto: string | null = null;
+let cache: EstadoGrupos = VAZIO;
+
+function lerGrupos(): EstadoGrupos {
+  try {
+    const bruto = localStorage.getItem(CHAVE_GRUPOS);
+    if (bruto !== cacheBruto) {
+      cacheBruto = bruto;
+      cache = bruto ? JSON.parse(bruto) : VAZIO;
+    }
+  } catch {}
+  return cache;
+}
+
+function assinarGrupos(avisar: () => void) {
+  ouvintes.add(avisar);
+  window.addEventListener("storage", avisar);
+  return () => {
+    ouvintes.delete(avisar);
+    window.removeEventListener("storage", avisar);
+  };
+}
+
 /** Lembra quais grupos recolhíveis o usuário deixou abertos/fechados. */
 function useGruposAbertos() {
-  const [estado, setEstado] = useState<Record<string, boolean>>({});
-  useEffect(() => {
+  const estado = useSyncExternalStore(assinarGrupos, lerGrupos, () => VAZIO);
+  const alternar = (titulo: string, atual: boolean) => {
+    const novo = { ...lerGrupos(), [titulo]: !atual };
     try {
-      const salvo = localStorage.getItem(CHAVE_GRUPOS);
-      if (salvo) setEstado(JSON.parse(salvo));
+      localStorage.setItem(CHAVE_GRUPOS, JSON.stringify(novo));
     } catch {}
-  }, []);
-  const alternar = (titulo: string, atual: boolean) =>
-    setEstado((prev) => {
-      const novo = { ...prev, [titulo]: !atual };
-      try {
-        localStorage.setItem(CHAVE_GRUPOS, JSON.stringify(novo));
-      } catch {}
-      return novo;
-    });
+    ouvintes.forEach((avisar) => avisar());
+  };
   return { estado, alternar };
 }
 
