@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { TutoresTable, type Tutor } from "./TutoresTable";
+import type { FichaResumo } from "./PreAtendimentoSheet";
 
 const PAGE_SIZE = 20;
 
@@ -78,6 +79,11 @@ export default async function TutoresPetsPage({
   }
 
   const { data: rotas } = await supabase.from("rotas").select("id, nome").eq("ativo", true).order("ordem");
+  const { data: fichas } = await supabase
+    .from("pre_atendimentos")
+    .select("id, nome_cliente, telefone, status, expira_em, criado_em, respondido_em, tutor_novo, tutores(nome)")
+    .order("criado_em", { ascending: false })
+    .limit(15);
   const { data: planos } = await supabase
     .from("planos")
     .select("id, nome, creditos_mes, preco_centavos")
@@ -94,6 +100,7 @@ export default async function TutoresPetsPage({
       totalPages={totalPages}
       planos={planos ?? []}
       rotas={rotas ?? []}
+      fichas={(fichas ?? []) as unknown as FichaResumo[]}
     />
   );
 }

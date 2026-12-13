@@ -38,7 +38,12 @@ export type NavItem = {
   somenteFiscal?: boolean;
 };
 
-export type NavGrupo = { titulo: string | null; itens: NavItem[] };
+export type NavGrupo = {
+  titulo: string | null;
+  itens: NavItem[];
+  /** Grupo que abre e fecha clicando no título (começa fechado, salvo se a página atual estiver nele). */
+  recolhivel?: boolean;
+};
 
 /** Menu em grupos: o dia a dia no topo, o resto organizado por assunto. */
 export const NAV_GRUPOS: NavGrupo[] = [
@@ -62,6 +67,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
   },
   {
     titulo: "Cadastros",
+    recolhivel: true,
     itens: [
       { href: "/servicos", label: "Serviços", icon: Scissors },
       { href: "/estoque", label: "Estoque", icon: Package },
@@ -70,6 +76,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
   },
   {
     titulo: "Gestão",
+    recolhivel: true,
     itens: [
       { href: "/financeiro", label: "Financeiro", icon: Landmark },
       { href: "/financeiro/cobrancas", label: "Cobranças online", icon: QrCode },
@@ -80,6 +87,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
   },
   {
     titulo: "Sistema",
+    recolhivel: true,
     itens: [
       { href: "/tutoriais", label: "Tutoriais", icon: GraduationCap },
       { href: "/configuracoes", label: "Configurações", icon: Settings },
