@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, MessageCircle, PawPrint, UserX } from "lucide-react";
@@ -14,7 +13,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
 import { PORTES } from "@/lib/servico-preco";
 import { ETAPA_LABEL, PROXIMA_ACAO, etapaAnterior, proximaEtapa, type Etapa } from "@/lib/painel-dia";
-import { marcarFaltou, mudarEtapa } from "./actions";
+import { atualizarPainelDoDia, marcarFaltou, mudarEtapa } from "./actions";
 
 const ZONE = "America/Sao_Paulo";
 const CHAVE_AVISAR = "bubblepet:painel-avisar-pronto";
@@ -66,8 +65,19 @@ export function PainelDoDia({
   dataLonga: string;
   whatsappConectado: boolean;
 }) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  // Os cartões vêm da página e são atualizados aqui, sem recarregar a página
+  // inteira. Quando a página manda cartões novos (depois de uma ação, que já
+  // revalida a tela), eles substituem os daqui.
+  const [dados, setDados] = useState({ cartoes, whatsappConectado });
+  const [daPagina, setDaPagina] = useState(cartoes);
+  if (cartoes !== daPagina) {
+    setDaPagina(cartoes);
+    setDados({ cartoes, whatsappConectado });
+  }
+  const lista = dados.cartoes;
+  // Durante uma ação, a atualização automática espera (não traz dado velho).
+  const ocupado = useRef(false);
   const [movendo, setMovendo] = useState<string | null>(null);
   const [colunaMobile, setColunaMobile] = useState<Coluna>("aguardando");
   const [avisar, setAvisar] = useState(true);
@@ -81,11 +91,27 @@ export function PainelDoDia({
     } catch {}
   }, []);
 
-  // A recepção vê o que o banho e tosa mudou, sem recarregar a página.
+  // A recepção vê o que o banho e tosa mudou: a cada 30 s busca só os
+  // cartões do dia. Com a aba escondida não busca nada; ao voltar pra aba,
+  // atualiza na hora.
   useEffect(() => {
-    const t = window.setInterval(() => router.refresh(), 30_000);
-    return () => window.clearInterval(t);
-  }, [router]);
+    let ativo = true;
+    async function atualizar() {
+      if (document.hidden || ocupado.current) return;
+      const r = await atualizarPainelDoDia();
+      if (ativo && !ocupado.current && !("error" in r)) setDados(r);
+    }
+    const t = window.setInterval(atualizar, 30_000);
+    const aoVoltar = () => {
+      if (!document.hidden) void atualizar();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      ativo = false;
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, []);
 
   function trocarAvisar(v: boolean) {
     setAvisar(v);
@@ -94,15 +120,18 @@ export function PainelDoDia({
     } catch {}
   }
 
-  const ativos = cartoes.filter((c) => c.status !== "faltou");
+  const ativos = lista.filter((c) => c.status !== "faltou");
   const entregues = ativos.filter((c) => c.etapa === "entregue");
-  const faltaram = cartoes.filter((c) => c.status === "faltou");
+  const faltaram = lista.filter((c) => c.status === "faltou");
   const daColuna = (col: Coluna) => ativos.filter((c) => colunaDo(c) === col);
 
   function mover(c: CartaoDia, etapa: Etapa | null) {
     setMovendo(c.id);
+    ocupado.current = true;
     startTransition(async () => {
+      // A ação já revalida a tela: os cartões novos chegam junto com a resposta.
       const r = await mudarEtapa(c.id, etapa, avisar);
+      ocupado.current = false;
       setMovendo(null);
       if ("error" in r) {
         toast.error(r.error);
@@ -120,18 +149,18 @@ export function PainelDoDia({
       } else if (etapa === "entregue") {
         toast.success(`${c.petNome} entregue. Atendimento concluído.`);
       }
-      router.refresh();
     });
   }
 
   function faltou(c: CartaoDia) {
     setMovendo(c.id);
+    ocupado.current = true;
     startTransition(async () => {
       const r = await marcarFaltou(c.id);
+      ocupado.current = false;
       setMovendo(null);
       if ("error" in r) toast.error(r.error);
       else toast.success(`${c.petNome} marcado como falta.`);
-      router.refresh();
     });
   }
 
@@ -154,7 +183,7 @@ export function PainelDoDia({
           <Checkbox checked={avisar} onCheckedChange={(v) => trocarAvisar(v === true)} />
           Avisar o tutor no WhatsApp quando o pet ficar pronto
         </Label>
-        {!whatsappConectado && (
+        {!dados.whatsappConectado && (
           <span className="text-sm font-medium text-destructive">
             WhatsApp desconectado: os avisos não saem. <Link href="/configuracoes" className="underline">Conectar</Link>
           </span>

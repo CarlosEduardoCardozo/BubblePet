@@ -4,11 +4,12 @@ import { semPermissao } from "@/lib/acesso";
 import { revalidatePath } from "next/cache";
 import { DateTime } from "luxon";
 import { createClient } from "@/lib/supabase/server";
-import { pararAssinaturaAsaas } from "@/lib/asaas/conta";
+import { atualizarValorAssinaturaAsaas, pararAssinaturaAsaas } from "@/lib/asaas/conta";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { mensagemErroBanco } from "@/lib/db-errors";
 
-type ActionResult = { error: string } | { success: true };
+/** `aviso`: salvo aqui, mas algo não foi atualizado no Asaas. */
+type ActionResult = { error: string } | { success: true; aviso?: string };
 
 // Assinar já concede o crédito do mês corrente — sem isso o tutor teria que
 // esperar até o dia 1 do mês seguinte pra usar um plano que acabou de contratar.
@@ -108,11 +109,12 @@ export async function atualizarPrecoAssinatura(
     .update({ preco_centavos: precoPet })
     .eq("id", assinaturaId);
   if (error) return { error: mensagemErroBanco(error) };
+  const aviso = await atualizarValorAssinaturaAsaas(await getCurrentPetshopId(supabase), assinaturaId);
 
   revalidatePath("/tutores-pets");
   revalidatePath("/planos");
   revalidatePath("/financeiro");
-  return { success: true };
+  return { success: true, aviso: aviso ?? undefined };
 }
 
 export async function cancelarAssinatura(
@@ -199,11 +201,12 @@ export async function adicionarPetAoPlano(
     preco_centavos: precoCentavos,
   });
   if (error) return { error: mensagemErroBanco(error, { fallback: "Erro ao incluir o pet no plano." }) };
+  const aviso = await atualizarValorAssinaturaAsaas(petshopId, assinaturaId);
 
   revalidatePath("/tutores-pets");
   revalidatePath("/planos");
   revalidatePath("/financeiro");
-  return { success: true };
+  return { success: true, aviso: aviso ?? undefined };
 }
 
 /** Tira o pet adicional do plano. Os banhos que ele já usou continuam contados. */
@@ -211,11 +214,19 @@ export async function removerPetDoPlano(adicionalId: string): Promise<ActionResu
   const bloqueio = await semPermissao("clientes");
   if (bloqueio) return bloqueio;
   const supabase = await createClient();
+  const { data: adicional } = await supabase
+    .from("assinatura_pets_adicionais")
+    .select("assinatura_id")
+    .eq("id", adicionalId)
+    .maybeSingle();
   const { error } = await supabase.from("assinatura_pets_adicionais").delete().eq("id", adicionalId);
   if (error) return { error: mensagemErroBanco(error) };
+  const aviso = adicional
+    ? await atualizarValorAssinaturaAsaas(await getCurrentPetshopId(supabase), adicional.assinatura_id)
+    : null;
 
   revalidatePath("/tutores-pets");
   revalidatePath("/planos");
   revalidatePath("/financeiro");
-  return { success: true };
+  return { success: true, aviso: aviso ?? undefined };
 }

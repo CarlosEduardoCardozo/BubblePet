@@ -37,7 +37,7 @@ export async function dadosRelatorio(
     { count: consumos },
   ] = await Promise.all([
       carregarBaseFechamento(supabase, petshopId, competencia),
-      carregarBaseFechamento(supabase, petshopId, anteriorISO),
+      carregarBaseFechamento(supabase, petshopId, anteriorISO, { comTutores: false }),
       supabase
         .from("agendamentos")
         .select("id", { count: "exact", head: true })

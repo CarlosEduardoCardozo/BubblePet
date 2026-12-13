@@ -55,7 +55,7 @@ export default async function FinanceiroPage({
         .select("total_centavos")
         .eq("status", "aberto")
         .not("enviado_em", "is", null),
-      carregarBaseFechamento(supabase, petshopId, competencia),
+      carregarBaseFechamento(supabase, petshopId, competencia, { comTutores: false }),
       supabase
         .from("petshops")
         .select("chave_pix, telefone, whatsapp_status")

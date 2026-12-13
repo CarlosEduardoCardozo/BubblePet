@@ -20,14 +20,17 @@ import {
 } from "@/lib/asaas/api";
 import {
   cancelarCobranca,
+  consertarWebhook,
   contaDoPetshop,
   criarCobranca,
   garantirCliente,
   pararAssinaturaAsaas,
   registrarWebhook,
+  saudeWebhook,
   type CobrancaCriada,
+  type SaudeWebhook,
 } from "@/lib/asaas/conta";
-import { sincronizarCobrancas } from "@/lib/asaas/webhook";
+import { contarEventosComErro, reprocessarEventosComErro, sincronizarCobrancas } from "@/lib/asaas/webhook";
 import { textoCobranca } from "@/lib/asaas/avisos";
 
 type ActionResult = { error: string } | { success: true; aviso?: string };
@@ -251,7 +254,7 @@ export async function cobrarAgendamentoAsaas(agendamentoId: string, cpf?: string
 }
 
 export async function cancelarCobrancaAsaas(cobrancaId: string): Promise<ActionResult> {
-  const bloqueio = await semPermissao("agenda");
+  const bloqueio = await semPermissao("agenda", "financeiro");
   if (bloqueio) return bloqueio;
   const { petshopId } = await petshopAtual();
   const r = await contaOuErro(petshopId);
@@ -263,12 +266,13 @@ export async function cancelarCobrancaAsaas(cobrancaId: string): Promise<ActionR
   }
   revalidatePath("/agenda");
   revalidatePath("/financeiro");
+  revalidatePath("/financeiro/cobrancas");
   return { success: true };
 }
 
 /** Manda o link (e o Pix copia e cola numa mensagem separada) pro tutor. */
 export async function enviarCobrancaWhatsapp(cobrancaId: string): Promise<ActionResult> {
-  const bloqueio = await semPermissao("agenda");
+  const bloqueio = await semPermissao("agenda", "financeiro");
   if (bloqueio) return bloqueio;
   const { supabase, petshopId } = await petshopAtual();
   const { data: c } = await supabase
@@ -452,6 +456,53 @@ export async function consultarCobrancaAsaas(
   revalidatePath("/caixa");
   revalidatePath("/agenda");
   return { status: (await ler()) ?? antes };
+}
+
+// ---------------------------------------------------------------------------
+// Saúde da integração (webhook e eventos parados)
+// ---------------------------------------------------------------------------
+
+export type SaudeAsaas = { webhook: SaudeWebhook; eventosComErro: number } | null;
+
+/** Situação do webhook no Asaas e quantos avisos de pagamento ficaram com erro. */
+export async function saudeAsaas(): Promise<SaudeAsaas> {
+  const { petshopId } = await petshopAtual();
+  const conta = await contaDoPetshop(petshopId).catch(() => null);
+  if (!conta) return null;
+  const [webhook, eventosComErro] = await Promise.all([saudeWebhook(conta), contarEventosComErro(petshopId)]);
+  return { webhook, eventosComErro };
+}
+
+export async function consertarWebhookAsaas(): Promise<ActionResult> {
+  const bloqueio = await semPermissao("configuracoes", "financeiro");
+  if (bloqueio) return bloqueio;
+  const { petshopId } = await petshopAtual();
+  try {
+    const r = await consertarWebhook(petshopId);
+    revalidatePath("/configuracoes/pagamentos");
+    revalidatePath("/financeiro/cobrancas");
+    return { success: true, aviso: r.aviso };
+  } catch (e) {
+    return erroAmigavel(e);
+  }
+}
+
+/** Processa de novo os avisos de pagamento que deram erro. */
+export async function reprocessarEventosAsaas(): Promise<
+  { error: string } | { success: true; reprocessados: number; comErro: number; ultimoErro: string | null }
+> {
+  const bloqueio = await semPermissao("configuracoes", "financeiro");
+  if (bloqueio) return bloqueio;
+  const { petshopId } = await petshopAtual();
+  const r = await contaOuErro(petshopId);
+  if (!r.ok) return { error: r.error };
+  const resultado = await reprocessarEventosComErro(r.conta);
+  revalidatePath("/financeiro");
+  revalidatePath("/financeiro/cobrancas");
+  revalidatePath("/caixa");
+  revalidatePath("/agenda");
+  revalidatePath("/configuracoes/pagamentos");
+  return { success: true, ...resultado };
 }
 
 // ---------------------------------------------------------------------------

@@ -7,8 +7,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { mensagemErroBanco } from "@/lib/db-errors";
 import { parseCentavos } from "@/lib/currency";
+import { atualizarValorAssinaturaAsaas } from "@/lib/asaas/conta";
 
-type ActionResult = { error: string } | { success: true };
+/** `aviso`: salvo aqui, mas algo não foi atualizado no Asaas. */
+type ActionResult = { error: string } | { success: true; aviso?: string };
 
 type ItemPlano = { servico_id: string; quantidade: number };
 
@@ -139,8 +141,26 @@ export async function updatePlano(
   const erroItens = await sincronizarItens(supabase, petshopId, id, parsed.itens);
   if (erroItens) return { error: erroItens };
 
+  // Pets que pagam o preço do plano e têm a mensalidade no Asaas: valor novo lá também.
+  const { data: noAsaas } = await supabase
+    .from("assinaturas")
+    .select("id")
+    .eq("plano_id", id)
+    .eq("status", "ativa")
+    .is("preco_centavos", null)
+    .not("asaas_subscription_id", "is", null);
+  let falhas = 0;
+  for (const a of noAsaas ?? []) {
+    if (await atualizarValorAssinaturaAsaas(petshopId, a.id)) falhas += 1;
+  }
+
   revalidatePath("/planos");
-  return { success: true };
+  return {
+    success: true,
+    aviso: falhas
+      ? `${falhas} mensalidade${falhas === 1 ? "" : "s"} no Asaas ficou com o valor antigo. Ajuste no plano de cada pet.`
+      : undefined,
+  };
 }
 
 export async function deletePlano(id: string): Promise<ActionResult> {

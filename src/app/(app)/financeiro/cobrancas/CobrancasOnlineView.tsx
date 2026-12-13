@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
-import { Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { Copy, ExternalLink, Plus, RefreshCw, Send, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +12,15 @@ import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { formatCentavos, parseCentavos } from "@/lib/currency";
 import { cn } from "@/lib/utils";
-import { criarLinkPagamento, desativarLinkPagamento, sincronizarCobrancasAsaas } from "@/app/(app)/asaas-actions";
+import {
+  cancelarCobrancaAsaas,
+  criarLinkPagamento,
+  desativarLinkPagamento,
+  enviarCobrancaWhatsapp,
+  sincronizarCobrancasAsaas,
+  type SaudeAsaas,
+} from "@/app/(app)/asaas-actions";
+import { AvisoSaudeAsaas } from "@/components/asaas/AvisoSaudeAsaas";
 import { useAtualizarAoPagar } from "@/hooks/useAtualizarAoPagar";
 
 export type LinkLinha = {
@@ -31,6 +39,7 @@ export type CobrancaLinha = {
   descricao: string | null;
   valorCentavos: number;
   liquidoCentavos: number | null;
+  estornadoCentavos: number;
   status: "pendente" | "pago" | "vencido" | "cancelado" | "estornado";
   vencimento: string | null;
   pagoEm: string | null;
@@ -38,6 +47,7 @@ export type CobrancaLinha = {
   forma: string | null;
   criadoEm: string;
   tutorNome: string | null;
+  tutorTemWhatsapp: boolean;
 };
 
 const ORIGEM: Record<CobrancaLinha["origem"], string> = {
@@ -72,10 +82,12 @@ function data(iso: string | null, formato = "dd/LL"): string {
 
 export function CobrancasOnlineView({
   sandbox,
+  saude = null,
   links,
   cobrancas,
 }: {
   sandbox: boolean;
+  saude?: SaudeAsaas;
   links: LinkLinha[];
   cobrancas: CobrancaLinha[];
 }) {
@@ -88,6 +100,26 @@ export function CobrancasOnlineView({
   const [recorrente, setRecorrente] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [desativando, setDesativando] = useState<LinkLinha | null>(null);
+  const [cancelando, setCancelando] = useState<CobrancaLinha | null>(null);
+
+  function reenviar(c: CobrancaLinha) {
+    startTransition(async () => {
+      const r = await enviarCobrancaWhatsapp(c.id);
+      if ("error" in r) toast.error(r.error);
+      else toast.success(`Cobrança enviada pro WhatsApp${c.tutorNome ? ` de ${c.tutorNome}` : ""}.`);
+    });
+  }
+
+  function cancelar() {
+    if (!cancelando) return;
+    const id = cancelando.id;
+    startTransition(async () => {
+      const r = await cancelarCobrancaAsaas(id);
+      setCancelando(null);
+      if ("error" in r) toast.error(r.error);
+      else toast.success("Cobrança cancelada no Asaas.");
+    });
+  }
 
   function criar(event: React.FormEvent) {
     event.preventDefault();
@@ -143,6 +175,7 @@ export function CobrancasOnlineView({
         title="Cobranças online"
         description={`Pix, boleto, cartão e links de pagamento pelo Asaas${sandbox ? " (sandbox, teste)" : ""}. Pagou, entra no Caixa sozinho.`}
       />
+      <AvisoSaudeAsaas saude={saude} />
 
       <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
         <div className="flex items-center justify-between gap-2">
@@ -297,6 +330,11 @@ export function CobrancasOnlineView({
                           líquido {formatCentavos(c.liquidoCentavos)}
                         </span>
                       )}
+                      {c.status === "pago" && c.estornadoCentavos > 0 && (
+                        <span className="block text-xs text-status-faltou">
+                          estornado {formatCentavos(c.estornadoCentavos)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pl-4">
                       <span className="flex items-center gap-2">
@@ -309,16 +347,38 @@ export function CobrancasOnlineView({
                             {c.forma && FORMA[c.forma] ? ` · ${FORMA[c.forma]}` : ""}
                           </span>
                         )}
-                        {c.invoiceUrl && (c.status === "pendente" || c.status === "vencido") && (
+                      </span>
+                      {(c.status === "pendente" || c.status === "vencido") && (
+                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                          {c.invoiceUrl && (
+                            <button
+                              type="button"
+                              onClick={() => copiar(c.invoiceUrl!)}
+                              className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                            >
+                              <Copy size={12} /> Copiar link
+                            </button>
+                          )}
+                          {c.tutorTemWhatsapp && (
+                            <button
+                              type="button"
+                              onClick={() => reenviar(c)}
+                              disabled={isPending}
+                              className="flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                            >
+                              <Send size={12} /> Reenviar
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => copiar(c.invoiceUrl!)}
-                            className="text-xs font-medium text-primary hover:underline"
+                            onClick={() => setCancelando(c)}
+                            disabled={isPending}
+                            className="flex items-center gap-1 text-xs font-medium text-destructive hover:underline disabled:opacity-50"
                           >
-                            Copiar link
+                            <XCircle size={12} /> Cancelar
                           </button>
-                        )}
-                      </span>
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -328,6 +388,16 @@ export function CobrancasOnlineView({
         )}
       </section>
 
+      <ConfirmDialog
+        open={!!cancelando}
+        onOpenChange={(o) => !o && setCancelando(null)}
+        title="Cancelar a cobrança?"
+        description={`${cancelando?.descricao ?? "A cobrança"} sai do Asaas e o link para de aceitar pagamento. Se o cliente já tiver pagado, o status é atualizado em vez de cancelar.`}
+        confirmLabel="Cancelar cobrança"
+        pendingLabel="Cancelando..."
+        onConfirm={cancelar}
+        pending={isPending}
+      />
       <ConfirmDialog
         open={!!desativando}
         onOpenChange={(o) => !o && setDesativando(null)}
