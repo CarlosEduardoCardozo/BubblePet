@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { CheckCircle2, Loader2, Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -125,6 +125,53 @@ export function FichaForm({
   const [erro, setErro] = useState<string | null>(null);
   const [enviado, setEnviado] = useState(false);
   const [pendente, startTransition] = useTransition();
+  const [cep, setCep] = useState("");
+  const [avisoCep, setAvisoCep] = useState<{ texto: string; erro?: boolean } | null>(null);
+  const ruaRef = useRef<HTMLInputElement>(null);
+  const ultimoCep = useRef("");
+
+  // Ao completar os 8 números do CEP, busca rua, bairro e cidade no ViaCEP.
+  // O CEP não é salvo: só ajuda a preencher o endereço.
+  async function mudarCep(valor: string) {
+    const numeros = valor.replace(/\D/g, "").slice(0, 8);
+    setCep(numeros.length > 5 ? `${numeros.slice(0, 5)}-${numeros.slice(5)}` : numeros);
+    if (numeros.length < 8) {
+      ultimoCep.current = "";
+      setAvisoCep(null);
+      return;
+    }
+    if (numeros === ultimoCep.current) return;
+    ultimoCep.current = numeros;
+    setAvisoCep({ texto: "Buscando endereço..." });
+    try {
+      const r = await fetch(`https://viacep.com.br/ws/${numeros}/json/`);
+      const j = (await r.json()) as { erro?: boolean | string; logradouro?: string; bairro?: string; localidade?: string };
+      if (ultimoCep.current !== numeros) return;
+      if (j.erro) {
+        setAvisoCep({ texto: "CEP não encontrado. Preencha o endereço à mão.", erro: true });
+        return;
+      }
+      setTutor((t) => ({
+        ...t,
+        endereco: j.logradouro ? `${j.logradouro}, ` : t.endereco,
+        bairro: j.bairro || t.bairro,
+        cidade: j.localidade || t.cidade,
+      }));
+      setAvisoCep(j.logradouro ? { texto: "Endereço encontrado. Complete com o número." } : null);
+      if (j.logradouro) {
+        requestAnimationFrame(() => {
+          const campoRua = ruaRef.current;
+          if (!campoRua) return;
+          campoRua.focus();
+          campoRua.setSelectionRange(campoRua.value.length, campoRua.value.length);
+        });
+      }
+    } catch {
+      if (ultimoCep.current === numeros) {
+        setAvisoCep({ texto: "Não deu para buscar o CEP agora. Preencha o endereço à mão.", erro: true });
+      }
+    }
+  }
 
   const setT = (campo: keyof Ficha["tutor"]) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setTutor((t) => ({ ...t, [campo]: e.target.value }));
@@ -197,8 +244,32 @@ export function FichaForm({
       <section className={cartao}>
         <h2 className="text-base font-semibold">Endereço</h2>
         <p className="-mt-2 text-xs text-muted-foreground">Opcional. Preencha se for usar o leva e traz.</p>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="cep">CEP</Label>
+          <Input
+            id="cep"
+            className={`${campo} max-w-40`}
+            value={cep}
+            onChange={(e) => mudarCep(e.target.value)}
+            inputMode="numeric"
+            autoComplete="postal-code"
+            placeholder="00000-000"
+          />
+          {avisoCep ? (
+            <span className={`text-xs ${avisoCep.erro ? "text-destructive" : "text-muted-foreground"}`}>{avisoCep.texto}</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">Digite o CEP e a rua, o bairro e a cidade aparecem sozinhos.</span>
+          )}
+        </div>
         <Campo id="endereco" rotulo="Rua e número">
-          <Input id="endereco" className={campo} value={tutor.endereco} onChange={setT("endereco")} autoComplete="street-address" />
+          <Input
+            ref={ruaRef}
+            id="endereco"
+            className={campo}
+            value={tutor.endereco}
+            onChange={setT("endereco")}
+            autoComplete="street-address"
+          />
         </Campo>
         <div className="grid grid-cols-2 gap-3">
           <Campo id="bairro" rotulo="Bairro">
