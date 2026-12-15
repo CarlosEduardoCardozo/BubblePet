@@ -44,7 +44,7 @@ const COLUNAS: Coluna[] = ["aguardando", "chegou", "banho", "secagem", "pronto"]
 const COR: Record<Coluna, string> = {
   aguardando: "bg-muted-foreground/40",
   chegou: "bg-[#3b82f6]",
-  banho: "bg-[#7c3aed]",
+  banho: "bg-[#6b3ae4]",
   secagem: "bg-[#ec4899]",
   pronto: "bg-[#ffc21a]",
   entregue: "bg-success",

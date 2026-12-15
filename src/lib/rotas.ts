@@ -19,7 +19,7 @@ export const DIAS_SEMANA = [
   { valor: 7, curto: "Dom" },
 ];
 
-export const CORES_ROTA = ["#7c3aed", "#0ea5e9", "#16a34a", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#64748b"];
+export const CORES_ROTA = ["#6b3ae4", "#0ea5e9", "#16a34a", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#64748b"];
 
 const ABREVIACOES: [RegExp, string][] = [
   [/\bn\s*s(r?a)?\b/g, "nossa senhora"], // ns, n sra, nsa

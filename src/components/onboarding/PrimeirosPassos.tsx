@@ -19,7 +19,7 @@ import {
   type EstadoOnboarding,
 } from "@/app/(app)/onboarding-actions";
 
-const CORES = ["#7c3aed", "#ffc21a", "#ec4899", "#22c55e", "#3b82f6", "#f97316"];
+const CORES = ["#6b3ae4", "#ffc21a", "#ec4899", "#22c55e", "#3b82f6", "#f97316"];
 
 type Peca = { id: number; cor: string; esq: number; dx: number; dy: number; rot: number; atraso: number };
 

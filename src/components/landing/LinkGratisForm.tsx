@@ -100,7 +100,7 @@ export function LinkGratisForm() {
       </fieldset>
 
       <label className="flex items-start gap-2.5 text-sm text-muted-foreground">
-        <input type="checkbox" name="aceite" required className="mt-0.5 size-4 accent-[#7c3aed]" />
+        <input type="checkbox" name="aceite" required className="mt-0.5 size-4 accent-[#6b3ae4]" />
         <span>Aceito receber os pedidos e mensagens do BubblePet neste WhatsApp.</span>
       </label>
 

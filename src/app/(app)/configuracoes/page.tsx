@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { PetshopForm } from "./PetshopForm";
 import { LinkPublicoCard } from "./LinkPublicoCard";
 import { WhatsappCard, type MensagemLog } from "./WhatsappCard";
+import { MenuLateralCard } from "./MenuLateralCard";
 
 export default async function ConfiguracoesPage({
   searchParams,
@@ -168,6 +169,7 @@ export default async function ConfiguracoesPage({
             petshopNome={petshop.nome}
             whatsappConectado={petshop.whatsapp_status === "conectado"}
           />
+          <MenuLateralCard />
         </div>
       </div>
     </div>
