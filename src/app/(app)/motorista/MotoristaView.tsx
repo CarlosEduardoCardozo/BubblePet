@@ -54,9 +54,12 @@ import {
   type LevaTraz,
   type Transporte,
 } from "@/lib/leva-traz";
-import { agruparPorRota, type Rota } from "@/lib/rotas";
+import { SEM_ROTA, agruparPorRota, type Rota } from "@/lib/rotas";
 import { formatCentavos } from "@/lib/currency";
 import type { Adicional } from "@/lib/adicionais";
+import type { ViagemTela } from "@/lib/rota-mapa";
+import { CompartilharLocalizacao } from "./mapa/CompartilharLocalizacao";
+import { PainelRota, type PontasRota } from "./mapa/PainelRota";
 import { AdicionarParada, type PetParaParada } from "./AdicionarParada";
 import { VendaDialog, VendaEditor, itensDaVenda, linhasDaVenda, vendaIgual, type LinhaVenda, type ServicoVenda } from "./VendaDialog";
 import {
@@ -144,7 +147,13 @@ export function MotoristaView({
   rotas = [],
   petsParaParada = [],
   servicos = [],
+  viagens = [],
+  usuarioId,
+  pontasRota,
 }: {
+  viagens?: ViagemTela[];
+  usuarioId: string;
+  pontasRota: PontasRota;
   paradas: ParadaMotorista[];
   petshopId: string;
   dia: string;
@@ -206,7 +215,19 @@ export function MotoristaView({
   const rotaAtual = !termo && rotaAberta ? (slots.find((x) => x.rota.id === rotaAberta)?.rota ?? paradas.find((p) => p.rota.id === rotaAberta)?.rota ?? null) : null;
   const mostrarSlots = temRotas && !termo && !rotaAberta;
   const lista = doLado.filter(bateBusca).filter((p) => !rotaAtual || p.rota.id === rotaAtual.id);
-  const abertos = lista.filter((p) => !concluido(p));
+
+  // Rota no mapa: existe por rota aberta (ou uma só, para quem não usa rotas).
+  const comMapa = !termo && (!temRotas || !!rotaAtual);
+  const rotaIdMapa = rotaAtual && rotaAtual.id !== SEM_ROTA.id ? rotaAtual.id : null;
+  const viagem = comMapa ? (viagens.find((v) => v.lado === lado && v.rota_id === rotaIdMapa) ?? null) : null;
+  const viagemAberta = viagem && !viagem.finalizada_em ? viagem : null;
+  const ordemNaRota = new Map(viagemAberta?.paradas.flatMap((p, i) => p.agendamento_ids.map((id) => [id, { i, previsao: p.previsao }] as const)));
+  const posicaoNaLista = (p: ParadaMotorista) => ordemNaRota.get(p.id)?.i ?? Number.MAX_SAFE_INTEGER;
+  const abertos = lista.filter((p) => !concluido(p)).sort((a, b) => posicaoNaLista(a) - posicaoNaLista(b));
+  // A posição sai do celular de quem iniciou, mesmo olhando outra rota.
+  const minhaViagem = ehHoje
+    ? viagens.find((v) => v.motorista_id === usuarioId && v.iniciada_em && !v.finalizada_em && v.paradas.some((p) => !p.feita))
+    : undefined;
   const feitos = lista.filter(concluido);
 
   const diaDt = DateTime.fromISO(dia, { zone: ZONE });
@@ -248,6 +269,8 @@ export function MotoristaView({
           O WhatsApp do petshop está desconectado: os avisos para o tutor não saem.
         </p>
       )}
+
+      {minhaViagem && <CompartilharLocalizacao key={minhaViagem.id} viagemId={minhaViagem.id} />}
 
       <div className="grid grid-cols-2 gap-2">
         {(["busca", "entrega"] as const).map((l) => {
@@ -355,6 +378,29 @@ export function MotoristaView({
           </span>
         </div>
       )}
+      {comMapa && (
+        <PainelRota
+          key={`${lado}-${rotaIdMapa}`}
+          viagem={viagem}
+          carro={
+            viagem?.iniciada_em && viagem.posicao_lat != null && viagem.posicao_lng != null
+              ? { lat: viagem.posicao_lat, lng: viagem.posicao_lng }
+              : null
+          }
+          pendentes={abertos.map((p) => ({
+            id: p.id,
+            nome: p.pet.nome,
+            tutor: p.tutor.nome,
+            endereco: enderecoParaMapa(p.tutor.endereco, p.transporte.enderecoOutro),
+            pronto: p.etapa === "pronto",
+          }))}
+          dia={dia}
+          lado={lado}
+          rotaId={rotaIdMapa}
+          ehHoje={ehHoje}
+          pontas={pontasRota}
+        />
+      )}
       {lista.length === 0 && busca ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Nenhum pet com essa busca.</p>
       ) : lista.length === 0 ? (
@@ -393,6 +439,7 @@ export function MotoristaView({
             : abertos.map((p, i) => (
                 <ParadaCard
                   key={`${lado}-${p.id}`}
+                  previsao={ordemNaRota.get(p.id)?.previsao}
                   ordem={i + 1}
                   parada={p}
                   lado={lado}
@@ -472,7 +519,10 @@ function ParadaCard({
   onVender,
   onAtualizado,
   compacto = false,
+  previsao,
 }: {
+  /** Hora prevista de chegada, quando a rota está organizada. */
+  previsao?: string | null;
   ordem?: number;
   parada: ParadaMotorista;
   lado: Lado;
@@ -536,6 +586,7 @@ function ParadaCard({
           <span className="text-sm text-muted-foreground">
             {hora(p.inicio)} · {p.servicoNome} · {p.tutor.nome}
           </span>
+          {previsao && <span className="text-sm font-semibold text-primary">Chegada prevista {hora(previsao)}</span>}
         </div>
         <span
           className={cn(

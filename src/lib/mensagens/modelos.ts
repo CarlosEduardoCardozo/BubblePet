@@ -43,6 +43,16 @@ const V = {
   endereco: { chave: "endereco", descricao: "Endereço do petshop", exemplo: "Rua das Flores, 120" },
   quando: { chave: "quando", descricao: "hoje, amanhã ou daqui a alguns dias", exemplo: "amanhã" },
   motorista: { chave: "motorista", descricao: "Primeiro nome do motorista", exemplo: "Carlos" },
+  previsao: {
+    chave: "previsao",
+    descricao: "Hora prevista de chegada (some se a rota não estiver organizada no mapa)",
+    exemplo: "Chegada prevista: por volta das *09:25*.",
+  },
+  link_rota: {
+    chave: "link_rota",
+    descricao: "Link para ver o motorista no mapa (some se a rota não estiver iniciada)",
+    exemplo: "Acompanhe no mapa: https://bubblepets.vercel.app/acompanhar/...",
+  },
   observacao_motorista: {
     chave: "observacao",
     descricao: "Observação do motorista (some se ficar em branco)",
@@ -178,8 +188,8 @@ export const MODELOS: Record<TipoModelo, DefinicaoModelo> = {
   leva_traz_a_caminho: {
     titulo: "Leva e traz: motorista a caminho",
     quando: "Na tela do motorista, quando ele sai para buscar o pet (se o aviso estiver ligado para o pet).",
-    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista],
-    padrao: "{saudacao}, {tutor}! 🚐\n\nO {motorista} do *{petshop}* já está a caminho para buscar o *{pet}*. Deixa ele prontinho? 🐾",
+    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista, V.previsao, V.link_rota],
+    padrao: "{saudacao}, {tutor}! 🚐\n\nO {motorista} do *{petshop}* já está a caminho para buscar o *{pet}*. Deixa ele prontinho? 🐾\n\n{previsao}\n{link_rota}",
     obrigatorias: ["pet"],
   },
   leva_traz_buscado: {
@@ -192,8 +202,8 @@ export const MODELOS: Record<TipoModelo, DefinicaoModelo> = {
   leva_traz_saiu_entrega: {
     titulo: "Leva e traz: saiu para entrega",
     quando: "Na tela do motorista, quando o pet sai do petshop de volta para casa.",
-    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista],
-    padrao: "{saudacao}, {tutor}! 🐾\n\nO *{pet}* está cheiroso e já saiu para a entrega. Daqui a pouco ele chega aí! 🚐",
+    variaveis: [V.saudacao, V.tutor, V.petshop, V.pet, V.motorista, V.previsao, V.link_rota],
+    padrao: "{saudacao}, {tutor}! 🐾\n\nO *{pet}* está cheiroso e já saiu para a entrega. Daqui a pouco ele chega aí! 🚐\n\n{previsao}\n{link_rota}",
     obrigatorias: ["pet"],
   },
   leva_traz_entregue: {

@@ -9,6 +9,7 @@ import { getCurrentPetshopId } from "@/lib/supabase/petshop";
 import { mensagemErroBanco } from "@/lib/db-errors";
 import { enviarMensagemWhatsapp } from "@/lib/whatsapp";
 import { templateLevaTraz } from "@/lib/whatsapp-templates";
+import { previsaoParaAviso } from "@/lib/rota-viagem-servidor";
 import { BALDE_REGISTROS } from "@/lib/chegada";
 import { DateTime } from "luxon";
 import { normalizePhoneBR } from "@/lib/phone";
@@ -141,6 +142,11 @@ async function avisar(
     .single();
   if (petshop?.whatsapp_status !== "conectado" || !tutor?.telefone) return { aviso: "whatsapp_off" };
 
+  const rota =
+    aviso === "a_caminho" || aviso === "saiu_entrega"
+      ? await previsaoParaAviso(ctx.supabase, ctx.petshopId, ctx.ag.id, aviso === "a_caminho" ? "busca" : "entrega")
+      : null;
+
   const r = await enviarMensagemWhatsapp({
     petshopId: ctx.petshopId,
     tutorId: tutor.id,
@@ -154,6 +160,8 @@ async function avisar(
       motoristaNome: ctx.usuario.nome,
       observacao: extras.observacao,
       recebidoPor: extras.recebidoPor,
+      previsaoHora: rota?.hora,
+      linkAcompanhar: rota?.link,
     }),
     imagemUrl: extras.foto ? await fotoDoMomento(ctx, extras.foto) : undefined,
   });
