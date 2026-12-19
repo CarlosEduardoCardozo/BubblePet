@@ -396,6 +396,9 @@ export function templateLevaTraz(args: {
   motoristaNome: string;
   observacao?: string | null;
   recebidoPor?: string | null;
+  /** "09:25", quando a rota do dia está organizada no mapa. */
+  previsaoHora?: string | null;
+  linkAcompanhar?: string | null;
 }): string {
   return renderizarModelo(textoDoModelo(args.tipo, args.petshop.modelos), {
     ...base(args.petshop, args.tutorNome),
@@ -403,5 +406,7 @@ export function templateLevaTraz(args: {
     motorista: primeiroNome(args.motoristaNome) || "motorista",
     observacao: args.observacao?.trim() ? `Obs.: ${args.observacao.trim()}` : "",
     recebido_por: args.recebidoPor?.trim() ? `Recebido por: ${args.recebidoPor.trim()}` : "",
+    previsao: args.previsaoHora ? `Chegada prevista: por volta das *${args.previsaoHora}*.` : "",
+    link_rota: args.linkAcompanhar ? `Acompanhe no mapa: ${args.linkAcompanhar}` : "",
   });
 }

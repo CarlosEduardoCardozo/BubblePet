@@ -8,6 +8,7 @@ import { lerAdicionais } from "@/lib/adicionais";
 import { COLUNAS_TRANSPORTE, lerAvisosPet, lerLevaTraz, lerTransporte } from "@/lib/leva-traz";
 import { MotoristaView, type ParadaMotorista } from "./MotoristaView";
 import { lerMapa, rotaDoAgendamento, rotasDoDia, type Rota } from "@/lib/rotas";
+import { COLUNAS_VIAGEM, montarViagem, passagemFeita, posicaoAtual, type LinhaViagem, type Passagens } from "@/lib/rota-mapa";
 import { todasAsLinhas } from "@/lib/supabase/paginar";
 
 export const metadata = { title: "Leva e traz · BubblePet" };
@@ -51,7 +52,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
 
   const supabase = await createClient();
   const petshopId = await getCurrentPetshopId(supabase);
-  const [{ data: ags }, { data: petshop }, { data: rotas }, { data: mapa }, { data: petsLista }, { data: servicosLista }] = await Promise.all([
+  const [{ data: ags }, { data: petshop }, { data: rotas }, { data: mapa }, { data: petsLista }, { data: servicosLista }, { data: viagensLista }, { data: ultimaViagem }] = await Promise.all([
     supabase
       .from("agendamentos")
       .select(
@@ -62,7 +63,7 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       .lt("inicio", dia.plus({ days: 1 }).toUTC().toISO()!)
       .not("status", "in", "(cancelado,faltou)")
       .order("inicio"),
-    supabase.from("petshops").select("whatsapp_status").eq("id", petshopId).single(),
+    supabase.from("petshops").select("whatsapp_status, endereco").eq("id", petshopId).single(),
     supabase.from("rotas").select("id, nome, cor, ordem, dias_semana").eq("ativo", true).order("ordem"),
     supabase.from("rota_bairros").select("bairro_chave, rota_id"),
     // O banco corta em 1000 mesmo com .limit maior: lê em páginas.
@@ -74,6 +75,9 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
       .select("id, nome, preco_centavos, preco_pequeno_centavos, preco_medio_centavos, preco_grande_centavos")
       .eq("ativo", true)
       .order("nome"),
+    supabase.from("rota_viagens").select(COLUNAS_VIAGEM).eq("dia", dia.toISODate()!),
+    // Partida e volta já vêm preenchidas com as da última rota.
+    supabase.from("rota_viagens").select("partida, chegada").order("calculada_em", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const listaRotas = (rotas ?? []) as Rota[];
   const mapaBairros = lerMapa(mapa);
@@ -134,8 +138,21 @@ export default async function MotoristaPage({ searchParams }: { searchParams: Pr
     };
   });
 
+  const agora = new Date();
+  const viagens = ((viagensLista ?? []) as unknown as LinhaViagem[]).map((v) => {
+    const passagens: Passagens = new Map(paradas.map((p) => [p.id, passagemFeita(p.transporte, p.etapa, v.lado)]));
+    const viagem = montarViagem(v, passagens, agora);
+    return posicaoAtual(v, agora) ? viagem : { ...viagem, posicao_lat: null, posicao_lng: null };
+  });
+
   return (
     <MotoristaView
+      viagens={viagens}
+      usuarioId={acesso.userId}
+      pontasRota={{
+        partida: ultimaViagem?.partida ?? petshop?.endereco ?? "",
+        chegada: ultimaViagem?.chegada ?? petshop?.endereco ?? "",
+      }}
       paradas={paradas}
       petshopId={petshopId}
       dia={dia.toISODate()!}

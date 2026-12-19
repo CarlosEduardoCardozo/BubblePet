@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PREFIXES = ["/agendar", "/api", "/enviar", "/meu-link", "/pre-atendimento"];
+const PUBLIC_PREFIXES = ["/acompanhar", "/agendar", "/api", "/enviar", "/meu-link", "/pre-atendimento"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -36,7 +36,7 @@ export async function updateSession(request: NextRequest) {
   // Link público de agendamento e route handlers não dependem da sessão do
   // petshop: /agendar tem a própria sessão (cookie do tutor), /enviar vale pelo
   // token do QR code, /meu-link (pedidos do link grátis) e /pre-atendimento
-  // (ficha do cliente) pelo token na URL, e cada /api autentica sozinho.
+  // (ficha do cliente) e /acompanhar (rota do motorista) pelo token na URL, e cada /api autentica sozinho.
   // A raiz é a landing page: aberta pra qualquer visitante.
   const isPublic =
     pathname === "/" ||
