@@ -57,7 +57,7 @@ import {
 import { SEM_ROTA, agruparPorRota, type Rota } from "@/lib/rotas";
 import { formatCentavos } from "@/lib/currency";
 import type { Adicional } from "@/lib/adicionais";
-import type { ViagemTela } from "@/lib/rota-mapa";
+import { passagemFeita, type ViagemTela } from "@/lib/rota-mapa";
 import { CompartilharLocalizacao } from "./mapa/CompartilharLocalizacao";
 import { PainelRota, type PontasRota } from "./mapa/PainelRota";
 import { AdicionarParada, type PetParaParada } from "./AdicionarParada";
@@ -399,6 +399,17 @@ export function MotoristaView({
           rotaId={rotaIdMapa}
           ehHoje={ehHoje}
           pontas={pontasRota}
+          feitos={lista
+            .filter((p) => passagemFeita(p.transporte, p.etapa, lado).feita)
+            .map((p) => ({
+              id: p.id,
+              nome: p.pet.nome,
+              falhou: (lado === "busca" ? estadoBusca(p.transporte, p.etapa) : estadoEntrega(p.transporte)) === "falhou",
+            }))}
+          baixaDoPet={(id) => {
+            const p = abertos.find((x) => x.id === id);
+            return p && <BaixaDaVez parada={p} lado={lado} onPedir={setPedido} />;
+          }}
         />
       )}
       {lista.length === 0 && busca ? (
@@ -507,6 +518,38 @@ export function MotoristaView({
           router.refresh();
         }}
       />
+    </div>
+  );
+}
+
+/** Baixa do pet da vez, junto do botão de navegar: sem procurar na lista. */
+function BaixaDaVez({ parada, lado, onPedir }: { parada: ParadaMotorista; lado: Lado; onPedir: (pedido: Pedido) => void }) {
+  const estado = lado === "busca" ? estadoBusca(parada.transporte, parada.etapa) : estadoEntrega(parada.transporte);
+  if (!["pendente", "a_caminho", "saiu"].includes(estado)) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <Button
+        size="lg"
+        variant="outline"
+        className="h-auto min-h-11 whitespace-normal py-2"
+        onClick={() => onPedir(lado === "busca" ? { lado, passo: "buscado", parada } : { lado, passo: "entregue", parada })}
+      >
+        <Check size={16} className="shrink-0" />
+        <span>
+          {lado === "busca" ? "Já peguei" : "Já entreguei"}: {parada.pet.nome}
+          <span className="font-normal text-muted-foreground"> · {primeiroNome(parada.tutor.nome)}</span>
+        </span>
+      </Button>
+      <div className="flex flex-wrap justify-center gap-1">
+        {estado === "pendente" && (
+          <Button variant="ghost" size="sm" onClick={() => onPedir({ lado, passo: "saiu", parada })}>
+            <MessageCircle size={14} /> Avisar que estou indo
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => onPedir({ lado, passo: "falhou", parada })}>
+          <X size={14} /> Não consegui
+        </Button>
+      </div>
     </div>
   );
 }
