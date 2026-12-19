@@ -40,7 +40,7 @@ const AMPLOS = ["country", "administrative_area_level_1", "administrative_area_l
 const TIPO_DE_RUA = /^(rua|r|avenida|av|travessa|tv|rodovia|rod|br|sc|estrada|estr|alameda|al|servidao|serv|praca|pc|beco|largo|via)\b/;
 const PALAVRAS_VAZIAS = new Set(["rua", "avenida", "travessa", "rodovia", "estrada", "alameda", "servidao", "praca", "das", "dos", "bal", "balneario", "numero"]);
 
-export type CadastroEndereco = { rua: string; cidade: string | null };
+export type CadastroEndereco = { rua: string; bairro: string | null; cidade: string | null };
 
 const palavras = (texto: string) =>
   chaveEndereco(texto)
@@ -62,26 +62,19 @@ function parecida(a: string, b: string): boolean {
   return linha[b.length] <= (Math.min(a.length, b.length) >= 6 ? 2 : 1);
 }
 
-/**
- * "alagoas 106" + "piçarras" → "Rua alagoas, 106, piçarras". Sem o bairro: com
- * ele, o Google costuma desistir da rua ou ir para outra cidade.
- */
-function escreverEndereco({ rua, cidade }: CadastroEndereco): string | null {
+/** "alagoas 106" + "santo antonio" + "piçarras" → "Rua alagoas, 106 - santo antonio, piçarras, Brasil". */
+function escreverEndereco({ rua, bairro, cidade }: CadastroEndereco): string | null {
   const limpa = rua.replace(/\s+/g, " ").trim();
   if (!/[a-z]/i.test(limpa) && !/\d\D+\d/.test(limpa)) return null;
   const comTipo = TIPO_DE_RUA.test(chaveEndereco(limpa)) ? limpa : `Rua ${limpa}`;
   const comVirgula = comTipo.replace(/^(.*\S\s.*?[^\s,]),?\s+(?:n[ºo°.]*\s*)?(\d+)\s?[a-z]?$/i, "$1, $2");
-  return [comVirgula, cidade?.trim(), "Brasil"].filter(Boolean).join(", ");
+  return [bairro ? `${comVirgula} - ${bairro}` : comVirgula, cidade?.trim(), "Brasil"].filter(Boolean).join(", ");
 }
 
-/**
- * null = endereço não encontrado. `perto` puxa a busca para a região da
- * partida. Com `cadastro`, recusa quando o Google troca a rua ou a cidade:
- * melhor avisar que não achou do que mandar o motorista ao lugar errado.
- */
-export async function localizar(endereco: string, perto?: Ponto, cadastro?: CadastroEndereco): Promise<PontoAchado | null> {
-  const busca = cadastro ? escreverEndereco(cadastro) : endereco;
-  if (!busca) return null;
+type Resultado = NonNullable<RespostaGeo["results"]>[number];
+
+/** Melhor resposta do Google que seja uma parada possível, perto da partida. */
+async function perguntar(busca: string, perto?: Ponto): Promise<Resultado | null> {
   const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
   url.searchParams.set("address", busca);
   url.searchParams.set("components", "country:BR");
@@ -100,25 +93,59 @@ export async function localizar(endereco: string, perto?: Ponto, cadastro?: Cada
   }
   const r = dados.results[0];
   if (!r || r.types.some((t) => AMPLOS.includes(t))) return null;
-  const ponto = r.geometry.location;
-  if (perto && distanciaReta(perto, ponto) > LONGE_M) return null;
+  if (perto && distanciaReta(perto, r.geometry.location) > LONGE_M) return null;
+  return r;
+}
 
-  let confere = true;
-  if (cadastro) {
+function paraPonto(r: Resultado, confere: boolean): PontoAchado {
+  const preciso = confere && ["ROOFTOP", "RANGE_INTERPOLATED"].includes(r.geometry.location_type) && !r.partial_match;
+  return { lat: r.geometry.location.lat, lng: r.geometry.location.lng, aproximado: !preciso };
+}
+
+/**
+ * null = endereço não encontrado. `perto` puxa a busca para a região da
+ * partida. Com `cadastro`, recusa quando o Google troca a rua ou a cidade:
+ * melhor avisar que não achou do que mandar o motorista ao lugar errado.
+ *
+ * O bairro vai primeiro, porque a mesma rua e número podem existir em dois
+ * bairros (XV de Novembro, 224, em Joinville). Mas em cidade pequena ele faz o
+ * Google se perder: aí vale a busca sem ele.
+ */
+export async function localizar(endereco: string, perto?: Ponto, cadastro?: CadastroEndereco): Promise<PontoAchado | null> {
+  if (!cadastro) {
+    const r = await perguntar(endereco, perto);
+    return r && paraPonto(r, true);
+  }
+
+  const bairro = /[a-z]{2}/i.test(cadastro.bairro ?? "") ? cadastro.bairro!.trim() : null;
+  const doBairro = palavras(bairro ?? "");
+  const cidade = palavras(cadastro.cidade ?? "");
+  const ruaEscrita = palavras(cadastro.rua);
+  let reserva: PontoAchado | null = null;
+
+  for (const tentativa of bairro ? [bairro, null] : [null]) {
+    const busca = escreverEndereco({ ...cadastro, bairro: tentativa });
+    const r = busca ? await perguntar(busca, perto) : null;
+    if (!r) continue;
     const parte = (tipos: string[]) =>
       palavras(r.address_components.filter((c) => c.types.some((t) => tipos.includes(t))).map((c) => c.long_name).join(" "));
     const ruaAchada = parte(["route"]);
     const cidadeAchada = parte(["locality", "administrative_area_level_2"]);
-    const cidade = palavras(cadastro.cidade ?? "");
-    const ruaEscrita = palavras(cadastro.rua);
+    const bairroAchado = parte(["sublocality", "neighborhood"]);
     const mesmaCidade = cidade.length > 0 && cidade.every((p) => cidadeAchada.includes(p));
     const mesmaRua = ruaAchada.length > 0 && ruaAchada.every((p) => ruaEscrita.some((q) => parecida(p, q)));
-    if (r.partial_match && !(mesmaRua && mesmaCidade)) return null;
-    // Rua exata em cidade vizinha (cadastro na divisa): vale, mas pede conferência.
-    confere = mesmaCidade;
+    // Sem rua na resposta é praia, praça ou comércio com nome parecido.
+    if (!ruaAchada.length || (r.partial_match && !(mesmaRua && mesmaCidade))) continue;
+    const outroBairro =
+      doBairro.length > 0 && bairroAchado.length > 0 && !bairroAchado.some((p) => doBairro.some((q) => parecida(p, q)));
+    // Rua em cidade vizinha ou em outro bairro: vale, mas pede conferência.
+    // Se com e sem o bairro deu no mesmo lugar, o impreciso é o bairro do cadastro.
+    const confirmado = !!reserva && distanciaReta(reserva, r.geometry.location) < 300;
+    const ponto = paraPonto(r, mesmaCidade && (!outroBairro || confirmado));
+    if (!ponto.aproximado) return ponto;
+    reserva ??= ponto;
   }
-  const preciso = confere && ["ROOFTOP", "RANGE_INTERPOLATED"].includes(r.geometry.location_type) && !r.partial_match;
-  return { lat: ponto.lat, lng: ponto.lng, aproximado: !preciso };
+  return reserva;
 }
 
 type RespostaRota = {

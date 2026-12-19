@@ -71,7 +71,7 @@ async function lerAtendimentos(supabase: SupabaseClient, ids: string[], dia: str
         petNome: pet?.nome ?? "Pet",
         endereco: tutor || t.enderecoOutro ? enderecoParaMapa(tutor ?? ({} as EnderecoTutor), t.enderecoOutro) : "",
         // Endereço escrito só para este dia é texto livre: vai como está.
-        cadastro: !t.enderecoOutro?.trim() && tutor?.endereco?.trim() ? { rua: tutor.endereco, cidade: tutor.cidade } : undefined,
+        cadastro: !t.enderecoOutro?.trim() && tutor?.endereco?.trim() ? { rua: tutor.endereco, bairro: tutor.bairro, cidade: tutor.cidade } : undefined,
         passagem: passagemFeita(t, a.etapa, lado),
       };
     });
