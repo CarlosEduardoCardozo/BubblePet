@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { toast } from "sonner";
@@ -31,6 +31,8 @@ export function PainelRota({
   rotaId,
   ehHoje,
   pontas,
+  baixaDoPet,
+  feitos,
 }: {
   viagem: ViagemTela | null;
   carro: Ponto | null;
@@ -41,6 +43,10 @@ export function PainelRota({
   rotaId: string | null;
   ehHoje: boolean;
   pontas: PontasRota;
+  /** Botões de baixa (já peguei, não consegui...) de um pet da parada da vez. */
+  baixaDoPet: (agendamentoId: string) => ReactNode;
+  /** Pets com baixa dada, para marcar no mapa. */
+  feitos: { id: string; nome: string; falhou: boolean }[];
 }) {
   const router = useRouter();
   const [organizando, setOrganizando] = useState(false);
@@ -89,6 +95,15 @@ export function PainelRota({
 
   const faltam = aberta.paradas.filter((p) => !p.feita);
   const proxima = faltam[0];
+  const baixas = new Map(feitos.map((f) => [f.id, f]));
+  const paradasFeitas = aberta.paradas
+    .filter((p) => p.feita)
+    .map((p) => {
+      const pets = p.agendamento_ids.flatMap((id) => baixas.get(id) ?? []);
+      const falhou = pets.length > 0 && pets.every((f) => f.falhou);
+      const situacao = lado === "busca" ? (falhou ? "Não buscado" : "Já buscado") : falhou ? "Não entregue" : "Já entregue";
+      return { ponto: p, falhou, titulo: `${situacao}: ${pets.map((f) => f.nome).join(" e ") || p.endereco}` };
+    });
   const naRota = new Set(aberta.paradas.flatMap((p) => p.agendamento_ids));
   const fora = pendentes.filter((p) => !naRota.has(p.id));
   const metros = faltam.reduce((s, p) => s + p.distancia_m, aberta.volta_distancia_m);
@@ -98,6 +113,13 @@ export function PainelRota({
   const pinos: PinoMapa[] = [
     { lat: aberta.partida_lat, lng: aberta.partida_lng, texto: "P", titulo: mesmaPonta ? "Partida e volta" : "Partida", cor: "#0f172a" },
     ...(mesmaPonta ? [] : [{ lat: aberta.chegada_lat, lng: aberta.chegada_lng, texto: "V", titulo: "Volta", cor: "#0f172a" }]),
+    ...paradasFeitas.map((f) => ({
+      lat: f.ponto.lat,
+      lng: f.ponto.lng,
+      texto: f.falhou ? "✕" : "✓",
+      titulo: f.titulo,
+      cor: f.falhou ? "#64748b" : "#15803d",
+    })),
     ...faltam.map((p, i) => ({ lat: p.lat, lng: p.lng, texto: String(i + 1), titulo: nomesDa(p) || p.endereco, cor: "#6b3ae4" })),
   ];
 
@@ -107,10 +129,12 @@ export function PainelRota({
 
       <p className="px-1 text-sm">
         <span className="font-bold">
+          {paradasFeitas.length > 0 && (faltam.length === 1 ? "Falta " : "Faltam ")}
           {faltam.length} parada{faltam.length === 1 ? "" : "s"} · {rotuloDistancia(metros)} · {rotuloDuracao(segundos)} dirigindo
         </span>
         <span className="block text-muted-foreground">
           {aberta.iniciada_em ? "Volta prevista" : "Saindo agora, volta"} às {hora(aberta.voltaPrevista)}
+          {paradasFeitas.length > 0 && ` · ${paradasFeitas.length} de ${aberta.paradas.length} já feita${paradasFeitas.length === 1 ? "" : "s"}`}
         </span>
       </p>
 
@@ -130,6 +154,9 @@ export function PainelRota({
             <Button size="lg" nativeButton={false} render={<a href={linkNavegar(proxima)} target="_blank" rel="noreferrer" />}>
               <Navigation size={16} /> Navegar até lá
             </Button>
+            {proxima.agendamento_ids.map((id) => (
+              <Fragment key={id}>{baixaDoPet(id)}</Fragment>
+            ))}
           </div>
         ) : (
           <Button
