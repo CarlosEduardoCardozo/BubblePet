@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
    cores da marca. Os nomes são ilustrativos. */
 
 const AGENDA = [
-  { hora: "09:00", pet: "Thor", servico: "Banho e tosa", cor: "#7c3aed", status: "Confirmado" },
+  { hora: "09:00", pet: "Thor", servico: "Banho e tosa", cor: "#6b3ae4", status: "Confirmado" },
   { hora: "10:30", pet: "Mel", servico: "Banho · plano", cor: "#3b82f6", status: "Agendado" },
   { hora: "11:15", pet: "Paçoca", servico: "Hidratação", cor: "#16a34a", status: "Concluído" },
 ];

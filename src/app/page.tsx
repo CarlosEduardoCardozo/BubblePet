@@ -212,7 +212,7 @@ export default function LandingPage() {
                 .
                 <br />
                 Seus clientes{" "}
-                <span className="bg-gradient-to-r from-[#7c3aed] to-[#c084fc] bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-[#6b3ae4] to-[#c084fc] bg-clip-text text-transparent">
                   encantados.
                 </span>
               </h1>
@@ -342,7 +342,7 @@ export default function LandingPage() {
 
               {/* Chegada */}
               <Reveal delay={80} className="relative overflow-hidden rounded-[32px] bg-[#1c0b3d] p-8 text-white md:col-span-3">
-                <div aria-hidden className="absolute -top-16 -right-16 size-56 rounded-full bg-[#7c3aed]/50 blur-3xl" />
+                <div aria-hidden className="absolute -top-16 -right-16 size-56 rounded-full bg-[#6b3ae4]/50 blur-3xl" />
                 <span className="relative flex size-12 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
                   <Camera size={22} />
                 </span>

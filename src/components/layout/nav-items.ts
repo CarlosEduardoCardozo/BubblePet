@@ -14,11 +14,12 @@ import {
   TrendingUp,
   UserCog,
   BarChart3,
-  GraduationCap,
+  CircleHelp,
   ShoppingBag,
   Receipt,
   QrCode,
   Truck,
+  Tag,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Modulo } from "@/lib/permissoes";
@@ -29,6 +30,7 @@ export type MenuAcesso = { admin: boolean; dono: boolean; modulos: Modulo[]; fis
 export type NavItem = {
   href: string;
   label: string;
+  /** Usado quando o item aparece sozinho (atalho, rodapé ou área com uma tela só). */
   icon: LucideIcon;
   /** Só o dono do petshop cadastra a equipe e define as permissões. */
   somenteDono?: boolean;
@@ -38,61 +40,54 @@ export type NavItem = {
   somenteFiscal?: boolean;
 };
 
-export type NavGrupo = {
-  titulo: string | null;
-  itens: NavItem[];
-  /** Grupo que abre e fecha clicando no título (começa fechado, salvo se a página atual estiver nele). */
-  recolhivel?: boolean;
-};
+/** Área por assunto: um ícone no trilho; abre e fecha mostrando as telas, sem ícone. */
+export type NavArea = { titulo: string; icon: LucideIcon; itens: NavItem[] };
 
-/** Menu em grupos: o dia a dia no topo, o resto organizado por assunto. */
-export const NAV_GRUPOS: NavGrupo[] = [
-  {
-    titulo: null,
-    itens: [
-      { href: "/dashboard", label: "Início", icon: LayoutDashboard },
-      { href: "/hoje", label: "Hoje", icon: ClipboardList },
-      { href: "/agenda", label: "Agenda", icon: CalendarDays },
-      { href: "/motorista", label: "Leva e traz", icon: Truck },
-    ],
-  },
+/** Dia a dia: sempre visível no topo. */
+export const NAV_ATALHOS: NavItem[] = [
+  { href: "/dashboard", label: "Início", icon: LayoutDashboard },
+  { href: "/hoje", label: "Hoje", icon: ClipboardList },
+  { href: "/agenda", label: "Agenda", icon: CalendarDays },
+  { href: "/vendas", label: "Vendas", icon: ShoppingBag },
+  { href: "/motorista", label: "Leva e traz", icon: Truck },
+];
+
+export const NAV_AREAS: NavArea[] = [
   {
     titulo: "Clientes",
+    icon: Users,
     itens: [
       { href: "/tutores-pets", label: "Clientes e pets", icon: Users },
-      { href: "/oportunidades", label: "Oportunidades", icon: TrendingUp },
       { href: "/fidelidade", label: "Fidelidade", icon: Gift },
-      { href: "/planos", label: "Planos", icon: Wallet },
+      { href: "/oportunidades", label: "Oportunidades", icon: TrendingUp },
     ],
   },
   {
-    titulo: "Cadastros",
-    recolhivel: true,
+    titulo: "Financeiro",
+    icon: Landmark,
     itens: [
-      { href: "/servicos", label: "Serviços", icon: Scissors },
-      { href: "/estoque", label: "Estoque", icon: Package },
-      { href: "/vendas", label: "Vendas", icon: ShoppingBag },
-    ],
-  },
-  {
-    titulo: "Gestão",
-    recolhivel: true,
-    itens: [
-      { href: "/financeiro", label: "Financeiro", icon: Landmark },
-      { href: "/financeiro/cobrancas", label: "Cobranças online", icon: QrCode },
       { href: "/caixa", label: "Caixa", icon: Banknote },
+      { href: "/financeiro", label: "Visão geral", icon: Landmark },
+      { href: "/financeiro/cobrancas", label: "Cobranças online", icon: QrCode },
       { href: "/fiscal", label: "Notas fiscais", icon: Receipt, somenteFiscal: true },
       { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
     ],
   },
   {
-    titulo: "Sistema",
-    recolhivel: true,
+    titulo: "Catálogo",
+    icon: Tag,
     itens: [
-      { href: "/tutoriais", label: "Tutoriais", icon: GraduationCap },
-      { href: "/configuracoes", label: "Configurações", icon: Settings },
-      { href: "/equipe", label: "Equipe", icon: UserCog, somenteDono: true },
-      { href: "/admin", label: "Admin", icon: ShieldCheck, somenteAdmin: true },
+      { href: "/servicos", label: "Serviços", icon: Scissors },
+      { href: "/planos", label: "Planos", icon: Wallet },
+      { href: "/estoque", label: "Produtos e estoque", icon: Package },
     ],
   },
+];
+
+/** Rodapé fixo, longe do uso diário. */
+export const NAV_RODAPE: NavItem[] = [
+  { href: "/configuracoes", label: "Configurações", icon: Settings },
+  { href: "/equipe", label: "Equipe", icon: UserCog, somenteDono: true },
+  { href: "/tutoriais", label: "Ajuda e tutoriais", icon: CircleHelp },
+  { href: "/admin", label: "Admin", icon: ShieldCheck, somenteAdmin: true },
 ];

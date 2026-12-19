@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioAtual } from "@/lib/supabase/usuario";
@@ -16,6 +17,8 @@ import { lerSuporte } from "@/lib/suporte";
 import { registrarUso } from "@/lib/uso";
 import { lerTutoriais } from "@/lib/tutoriais";
 import { TutoriaisProvider } from "@/components/tutoriais/Tutoriais";
+import { MenuPreferenciasProvider } from "@/components/layout/MenuPreferencias";
+import { COOKIE_MENU, lerPreferenciasMenu } from "@/components/layout/menu-preferencias";
 
 export default async function AppLayout({
   children,
@@ -67,6 +70,8 @@ export default async function AppLayout({
   }
 
   const tutoriais = lerTutoriais(tutoriaisRows ?? []);
+  // Menu fixo aberto / grupos sempre abertos: escolha do usuário guardada no navegador.
+  const preferenciasMenu = lerPreferenciasMenu((await cookies()).get(COOKIE_MENU)?.value);
   // Teste e tolerância acabaram: bloqueia até assinar (o admin em modo suporte passa).
   if (situacao.tipo === "expirado" && !suporte && !ehAdmin(user.email)) redirect("/assinar");
   const dono = perfil?.role === "dono";
@@ -88,6 +93,7 @@ export default async function AppLayout({
 
   return (
     <TutoriaisProvider tutoriais={tutoriais}>
+    <MenuPreferenciasProvider inicial={preferenciasMenu}>
     <div className="flex min-h-screen flex-col">
       {suporte && <SuporteBanner usuario={suporte.alvoNome} petshop={suporte.petshopNome} />}
       {!suporte && <TesteBanner situacao={situacao} />}
@@ -107,6 +113,7 @@ export default async function AppLayout({
         <PrimeirosPassos diasDeTeste={situacao.tipo === "teste" ? situacao.diasRestantes : null} />
       )}
     </div>
+    </MenuPreferenciasProvider>
     </TutoriaisProvider>
   );
 }

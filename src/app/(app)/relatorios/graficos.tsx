@@ -4,7 +4,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /** Cores validadas (claro e escuro) para duas séries: roxo da marca e âmbar. */
-export const COR_ROXO = "#7c3aed";
+export const COR_ROXO = "#6b3ae4";
 export const COR_AMBAR = "#d97706";
 const COR_APAGADA = "#b6aecb";
 
